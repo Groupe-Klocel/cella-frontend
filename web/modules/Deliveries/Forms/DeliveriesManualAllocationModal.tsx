@@ -310,6 +310,8 @@ const DeliveriesManualAllocationModal = ({
                         onChange={handleProfileChange}
                         disabled={areEquipmentsSelected}
                         allowClear
+                        showSearch
+                        optionFilterProp="children"
                     >
                         {roundCalculationProfiles.map((roundCalculationProfile) => (
                             <Select.Option
@@ -330,6 +332,7 @@ const DeliveriesManualAllocationModal = ({
                         style={{ width: '100%' }}
                         onChange={handleEquipmentsChange}
                         disabled={isProfileSelected}
+                        optionFilterProp="children"
                     >
                         {equipments.map((equipment) => (
                             <Select.Option key={equipment.id} value={equipment.id}>
