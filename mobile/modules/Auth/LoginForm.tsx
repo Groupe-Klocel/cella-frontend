@@ -19,7 +19,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 **/
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { Logo, StyledForm, WelcomeText, WrapperLogin } from '@components';
-import { cookie, LsIsSecured, META_DEFAULTS, showSuccess, showWarning } from '@helpers';
+import {
+    cookie,
+    getPostLoginPath,
+    LsIsSecured,
+    META_DEFAULTS,
+    showSuccess,
+    showWarning
+} from '@helpers';
 import { Button, Form, Input } from 'antd';
 import { useAppDispatch, useAppState } from 'context/AppContext';
 import { useAuth } from 'context/AuthContext';
@@ -137,7 +144,8 @@ export const LoginForm = () => {
                                 router.push('/reset-password');
                                 showWarning(t('please-reset-password'));
                             } else {
-                                router.push('/');
+                                // back to the page asked for before the login (/login?redirect=…)
+                                router.push(getPostLoginPath(router.query));
                                 showSuccess(t('login-success'));
                             }
                         }
@@ -217,7 +225,11 @@ export const LoginForm = () => {
                     {ssoProvider && (
                         <Button
                             type="default"
-                            onClick={() => signIn('oidc')}
+                            onClick={() =>
+                                // comes back to this very URL (signIn's default
+                                // callbackUrl), ?redirect=… included
+                                signIn('oidc')
+                            }
                             block
                             style={{ height: '50px', fontSize: '16px', marginTop: '10px' }}
                         >
