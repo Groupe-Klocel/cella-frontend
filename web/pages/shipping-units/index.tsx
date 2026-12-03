@@ -25,7 +25,7 @@ import {
     LockTwoTone
 } from '@ant-design/icons';
 import { AppHead, LinkButton, NumberOfPrintsModalV2 } from '@components';
-import { META_DEFAULTS, getModesFromPermissions, pathParams } from '@helpers';
+import { META_DEFAULTS, formatDividedValue, getModesFromPermissions, pathParams } from '@helpers';
 import { Button, Modal, Space } from 'antd';
 import MainLayout from 'components/layouts/MainLayout';
 import { ModeEnum } from 'generated/graphql';
@@ -33,6 +33,7 @@ import { HandlingUnitOutboundModelV2 as model } from '@helpers';
 import { ActionButtons, HeaderData, ListComponent } from 'modules/Crud/ListComponentV2';
 import { shippingUnitsRoutes as itemRoutes } from 'modules/ShippingUnits/Static/shippingUnitsRoutes';
 import { useTranslationWithFallback as useTranslation } from '@helpers';
+import { useRouter } from 'next/router';
 import { FC, useState } from 'react';
 import { useAppState } from 'context/AppContext';
 import configs from '../../../common/configs.json';
@@ -43,6 +44,7 @@ type PageComponent = FC & { layout: typeof MainLayout };
 const ShippingUnitsPage: PageComponent = () => {
     const { permissions } = useAppState();
     const { t } = useTranslation();
+    const router = useRouter();
     const modes = getModesFromPermissions(permissions, model.tableName);
     const rootPath = itemRoutes[itemRoutes.length - 1].path;
     const [idToDelete, setIdToDelete] = useState<string | undefined>();
@@ -125,6 +127,21 @@ const ShippingUnitsPage: PageComponent = () => {
                 checkbox={true}
                 triggerDelete={{ idToDelete, setIdToDelete }}
                 triggerSoftDelete={{ idToDisable, setIdToDisable }}
+                extraColumns={[
+                    {
+                        // stored in mm³ by the functions, shown in m³ (`displayDivisor` of the model)
+                        title: 'd:volume',
+                        key: 'volume',
+                        render: (record: { volume?: number | null }) =>
+                            typeof record.volume === 'number'
+                                ? formatDividedValue(
+                                      record.volume,
+                                      model.fieldsInfo.volume,
+                                      router.locale
+                                  )
+                                : ''
+                    }
+                ]}
                 actionColumns={[
                     {
                         title: 'actions:actions',
