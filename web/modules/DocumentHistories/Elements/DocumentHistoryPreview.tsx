@@ -20,8 +20,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 // Preview of a document of the document history, decoded by helpers/utils/documentFiles.ts:
 //  - PDF (rbo_pdf, rml, pdf …): the browser's own PDF viewer (zoom, print, download);
-//  - ZPL: the labels rendered as a PDF by Labelary, one page per label, with a switch to the
-//    ZPL code, shown by itself when the rendering fails (Labelary unreachable, quota …);
+//  - ZPL: the labels rendered as a PDF by the ZPL preview of CELLA, one page per label, with a
+//    switch to the ZPL code, shown by itself when the rendering fails (service unreachable …);
 //  - images, with antd's zoomable preview; text (function logs …) in a monospace block;
 //  - any other format (xlsx …): a message pointing to the download.
 // The iframe has no sandbox: Chrome's PDF viewer does not run in a sandboxed frame, and the
