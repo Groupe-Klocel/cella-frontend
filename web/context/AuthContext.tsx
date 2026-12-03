@@ -22,6 +22,7 @@ import {
     clearRecentPages,
     cookie,
     decodeJWT,
+    getLoginPath,
     OnlyChildrenType,
     showError,
     showSuccess,
@@ -225,6 +226,9 @@ export const AuthProvider: FC<OnlyChildrenType> = ({ children }: OnlyChildrenTyp
     };
 
     const logout = async () => {
+        // the next login comes back to this page (helpers/utils/loginRedirect.ts): read it
+        // before anything navigates away
+        const loginPath = getLoginPath(router.asPath);
         cookie.remove('token');
         cookie.remove('user');
         cookie.remove('permissions');
@@ -241,7 +245,7 @@ export const AuthProvider: FC<OnlyChildrenType> = ({ children }: OnlyChildrenTyp
         if (session?.disconnectUrl) {
             window.location.href = session.disconnectUrl;
         }
-        router.push('/login');
+        router.push(loginPath);
         //router.reload();
     };
 

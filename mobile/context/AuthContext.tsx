@@ -20,6 +20,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 import {
     cookie,
     decodeJWT,
+    getLoginPath,
     OnlyChildrenType,
     showError,
     showSuccess,
@@ -80,7 +81,7 @@ export const AuthProvider: FC<OnlyChildrenType> = ({ children }: OnlyChildrenTyp
             if (token) {
                 setHeader(token);
                 const user = decodeJWT(token);
-                  if (user && user.exp && user.exp * 1000 < Date.now()) {
+                if (user && user.exp && user.exp * 1000 < Date.now()) {
                     logout();
                 } else if (user) {
                     setUser(user);
@@ -222,6 +223,9 @@ export const AuthProvider: FC<OnlyChildrenType> = ({ children }: OnlyChildrenTyp
     };
 
     const logout = async () => {
+        // the next login comes back to this page (helpers/utils/loginRedirect.ts): read it
+        // before anything navigates away
+        const loginPath = getLoginPath(router.asPath);
         cookie.remove('token');
         cookie.remove('user');
         cookie.remove('permissions');
@@ -235,7 +239,7 @@ export const AuthProvider: FC<OnlyChildrenType> = ({ children }: OnlyChildrenTyp
         if (session?.disconnectUrl) {
             window.location.href = session.disconnectUrl;
         }
-        router.push('/login');
+        router.push(loginPath);
         //router.reload();
     };
 
