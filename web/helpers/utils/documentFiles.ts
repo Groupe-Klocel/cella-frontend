@@ -27,14 +27,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 // image/png, xlsx, '' …), so the kind is read first from the file's own signature (%PDF, PNG,
 // JPEG, GIF, WebP), then from documentType and the extension of documentName.
 //
-// ZPL labels are rendered by the public Labelary API, as the download always did (no new
-// dependency: package.json does not reach the customer repos). Three things the former download
-// got wrong, fixed here for the preview and the download alike:
-//  - the size: Labelary ignores ^PW / ^LL and draws on the size given in its URL, so the fixed
-//    4x6" cut every longer label (^LL1600 at 8 dpmm is 7.87"). The size is now read from the
-//    ZPL and is never smaller than 4x6": no label loses anything it used to show;
-//  - the encoding: the ZPL was posted as an atob() string, which fetch re-encodes as UTF-8
-//    ("ExpÃ©diteur" on ^CI28 labels). The bytes are now posted exactly as stored;
+// ZPL labels are rendered by the ZPL preview of CELLA, the KloShip renderer that generateDocument
+// uses with zplPdfRenderingEngine: KLOSHIP — no longer by the public Labelary API, which the
+// download used to call. Three things the former download got wrong, fixed for the preview and
+// the download alike:
+//  - the size: the renderer draws on the label size it is given, and the former fixed 4x6" cut
+//    every longer label (^LL1600 at 8 dpmm is 7.87"). The size is now read from the ZPL and is
+//    never smaller than 4x6": no label loses anything it used to show;
+//  - the encoding: the ZPL was posted as an atob() string, re-encoded as UTF-8 by fetch
+//    ("ExpÃ©diteur" on ^CI28 labels). It is now decoded as text first (UTF-8, or Windows-1252);
 //  - data URIs: atob() threw on them and the download did nothing.
 
 export type DocumentKind = 'pdf' | 'zpl' | 'image' | 'text' | 'other';
@@ -271,14 +272,227 @@ export const readDocumentFile = (source: DocumentFileSource): DocumentFile | und
 
 // #endregion
 
+// #region PDF merge
+
+// The ZPL renderer answers one single-page PDF per label; they are merged into one document, a
+// page per label, in their order (the API merges them the same way, with pypdf). No PDF library:
+// package.json does not reach the customer repos. The renderer writes its PDFs with Skia: classic
+// cross-reference table, no object streams, direct stream lengths, the pages listed by the root
+// page tree. That is the only structure read here; anything else throws, so that a merged
+// document is never short of a label.
+
+type PdfObject = { body: string; stream?: Uint8Array };
+
+const unsupportedPdf = (what: string) => new Error(`Cannot merge the label PDFs: ${what}`);
+
+// one character per byte, both ways: offsets in the text are offsets in the bytes
+const bytesToLatin1 = (bytes: Uint8Array): string => {
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 8192) {
+        text += String.fromCharCode.apply(
+            null,
+            Array.prototype.slice.call(bytes.subarray(i, i + 8192)) as number[]
+        );
+    }
+    return text;
+};
+
+const latin1ToBytes = (text: string): Uint8Array => {
+    const bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) {
+        bytes[i] = text.charCodeAt(i) & 0xff;
+    }
+    return bytes;
+};
+
+const readPdfObject = (bytes: Uint8Array, text: string, offset: number, number: number) => {
+    const header = /^(\d+)\s+0\s+obj\b/.exec(text.slice(offset, offset + 32));
+    if (!header || parseInt(header[1], 10) !== number) {
+        throw unsupportedPdf(`object ${number} is not where the table says`);
+    }
+    const start = offset + header[0].length;
+    const end = text.indexOf('endobj', start);
+    // a stream object: its dictionary, then "stream", its data (of the declared length), then
+    // "endstream" — the data may hold any byte, "endobj" included
+    const streamKeyword = />>\s*stream(\r\n|\n)/g;
+    streamKeyword.lastIndex = start;
+    const stream = streamKeyword.exec(text);
+    if (end < 0 && !stream) throw unsupportedPdf(`object ${number} has no end`);
+    if (!stream || (end >= 0 && stream.index > end)) {
+        return { body: text.slice(start, end).trim() } as PdfObject;
+    }
+    const body = text.slice(start, stream.index + 2).trim();
+    if (/\/Type\s*\/(ObjStm|XRef)\b/.test(body)) {
+        throw unsupportedPdf('object or cross-reference streams');
+    }
+    if (/\/Length\s+\d+\s+\d+\s+R/.test(body)) {
+        throw unsupportedPdf(`object ${number} has an indirect stream length`);
+    }
+    const length = /\/Length\s+(\d+)/.exec(body);
+    if (!length) throw unsupportedPdf(`object ${number} has no stream length`);
+    const dataStart = stream.index + stream[0].length;
+    const dataEnd = dataStart + parseInt(length[1], 10);
+    if (!/^\s*endstream\s+endobj/.test(text.slice(dataEnd, dataEnd + 32))) {
+        throw unsupportedPdf(`object ${number} does not end where its length says`);
+    }
+    return { body, stream: bytes.subarray(dataStart, dataEnd) } as PdfObject;
+};
+
+const readPdf = (bytes: Uint8Array) => {
+    const text = bytesToLatin1(bytes);
+    const start = /startxref\s+(\d+)\s+%%EOF\s*$/.exec(text.slice(-1024));
+    const xref = start ? parseInt(start[1], 10) : -1;
+    if (xref < 0 || text.slice(xref, xref + 4) !== 'xref') {
+        throw unsupportedPdf('no cross-reference table');
+    }
+    const trailerAt = text.indexOf('trailer', xref);
+    if (trailerAt < 0) throw unsupportedPdf('no trailer');
+    const trailer = text.slice(trailerAt, text.indexOf('startxref', trailerAt));
+    if (/\/(Prev|Encrypt|XRefStm)\b/.test(trailer)) {
+        throw unsupportedPdf('incremental update or encryption');
+    }
+    const root = /\/Root\s+(\d+)\s+0\s+R/.exec(trailer);
+    if (!root) throw unsupportedPdf('no document catalog');
+
+    // subsections: "first count", then count entries "offset generation n|f"
+    const lines = text
+        .slice(xref + 4, trailerAt)
+        .split(/\r\n|\r|\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+    const objects = new Map<number, PdfObject>();
+    let line = 0;
+    while (line < lines.length) {
+        const subsection = /^(\d+)\s+(\d+)$/.exec(lines[line]);
+        if (!subsection) throw unsupportedPdf('malformed cross-reference table');
+        const first = parseInt(subsection[1], 10);
+        const count = parseInt(subsection[2], 10);
+        for (let i = 0; i < count; i++) {
+            const entry = /^(\d{10})\s+(\d{5})\s+([nf])$/.exec(lines[line + 1 + i] ?? '');
+            if (!entry) throw unsupportedPdf('malformed cross-reference entry');
+            if (entry[3] === 'n') {
+                if (entry[2] !== '00000') throw unsupportedPdf('object generation');
+                objects.set(
+                    first + i,
+                    readPdfObject(bytes, text, parseInt(entry[1], 10), first + i)
+                );
+            }
+        }
+        line += 1 + count;
+    }
+    return { objects, root: parseInt(root[1], 10) };
+};
+
+/**
+ * Merges single-label PDFs, as the ZPL renderer writes them, into one document whose pages are
+ * the pages of each, in order. Throws on any other structure.
+ */
+export const mergePdfPages = (documents: Uint8Array[]): Uint8Array => {
+    // objects 1 and 2: the catalog and the page tree of the merged document
+    const CATALOG = 1;
+    const PAGE_TREE = 2;
+    let next = 3;
+    const kids: number[] = [];
+    const written: Array<{ number: number; object: PdfObject }> = [];
+
+    documents.forEach((bytes, documentIndex) => {
+        const { objects, root } = readPdf(bytes);
+        const pagesRef = /\/Pages\s+(\d+)\s+0\s+R/.exec(objects.get(root)?.body ?? '');
+        const pageTree = pagesRef ? parseInt(pagesRef[1], 10) : -1;
+        const kidsArray = /\/Kids\s*\[([^\]]*)\]/.exec(objects.get(pageTree)?.body ?? '');
+        if (!kidsArray) throw unsupportedPdf(`no page tree in label ${documentIndex + 1}`);
+
+        // every object but the catalog and the page tree, renumbered after the previous labels
+        const numbers = new Map<number, number>();
+        objects.forEach((_, number) => {
+            if (number !== root && number !== pageTree) numbers.set(number, next++);
+        });
+        const renumber = (body: string) =>
+            body.replace(/(\d+)\s+(\d+)\s+R\b/g, (reference, number: string, generation) => {
+                const old = parseInt(number, 10);
+                if (generation !== '0') throw unsupportedPdf('object generation');
+                if (old === pageTree) return `${PAGE_TREE} 0 R`;
+                if (old === root) return `${CATALOG} 0 R`;
+                const renumbered = numbers.get(old);
+                if (renumbered === undefined) throw unsupportedPdf(`dangling ${reference}`);
+                return `${renumbered} 0 R`;
+            });
+
+        const pages = (kidsArray[1].match(/\d+\s+0\s+R/g) ?? []).map((ref) => parseInt(ref, 10));
+        if (pages.length === 0) throw unsupportedPdf(`no page in label ${documentIndex + 1}`);
+        pages.forEach((page) => {
+            const body = objects.get(page)?.body ?? '';
+            // attributes inherited from the page tree would be lost with it
+            if (!/\/Type\s*\/Page\b/.test(body) || !/\/MediaBox/.test(body)) {
+                throw unsupportedPdf(`page ${page} of label ${documentIndex + 1}`);
+            }
+            if (!/\/Resources/.test(body)) throw unsupportedPdf(`page ${page} has no resources`);
+            kids.push(numbers.get(page) as number);
+        });
+        numbers.forEach((number, old) => {
+            const object = objects.get(old) as PdfObject;
+            written.push({ number, object: { ...object, body: renumber(object.body) } });
+        });
+    });
+
+    const chunks: Uint8Array[] = [];
+    const offsets: number[] = [];
+    let size = 0;
+    const push = (chunk: Uint8Array | string) => {
+        const bytes = typeof chunk === 'string' ? latin1ToBytes(chunk) : chunk;
+        chunks.push(bytes);
+        size += bytes.length;
+    };
+    const pushObject = (number: number, object: PdfObject) => {
+        offsets[number] = size;
+        push(`${number} 0 obj\n${object.body}\n`);
+        if (object.stream) {
+            push('stream\n');
+            push(object.stream);
+            push('\nendstream\n');
+        }
+        push('endobj\n');
+    };
+
+    push('%PDF-1.4\n%âãÏÓ\n');
+    pushObject(CATALOG, { body: `<< /Type /Catalog /Pages ${PAGE_TREE} 0 R >>` });
+    pushObject(PAGE_TREE, {
+        body: `<< /Type /Pages /Kids [${kids.map((kid) => `${kid} 0 R`).join(' ')}] /Count ${kids.length} >>`
+    });
+    written
+        .sort((a, b) => a.number - b.number)
+        .forEach(({ number, object }) => pushObject(number, object));
+
+    const xref = size;
+    let table = `xref\n0 ${next}\n0000000000 65535 f \n`;
+    for (let number = 1; number < next; number++) {
+        table += `${String(offsets[number]).padStart(10, '0')} 00000 n \n`;
+    }
+    push(`${table}trailer\n<< /Size ${next} /Root ${CATALOG} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+
+    const merged = new Uint8Array(size);
+    let position = 0;
+    chunks.forEach((chunk) => {
+        merged.set(chunk, position);
+        position += chunk.length;
+    });
+    return merged;
+};
+
+// #endregion
+
 // #region ZPL rendering
 
-// 8 dpmm (203 dpi): the density the screen has always rendered with
+// The ZPL preview of CELLA: the same renderer, and the same request, as generateDocument with
+// zplPdfRenderingEngine: KLOSHIP (KLOSHIP_RENDERER_URL, document_manager of the cella API).
+const ZPL_PREVIEW_URL = 'https://preview-zpl.kloship.cloud/api/v1/viewer';
+// the renderer answers in about a second; past this, the preview reports a failure
+const ZPL_PREVIEW_TIMEOUT_MS = 30000;
+// 8 dpmm (203 dpi): the density the renderer draws at
 const LABEL_DPMM = 8;
 const MIN_LABEL_INCHES = { width: 4, height: 6 };
-// Labelary refuses larger labels (HTTP 400)
+// no label printer prints wider or longer: a larger ^PW / ^LL is a typing error
 const MAX_LABEL_INCHES = 15;
-const LABELARY_PRINTERS_URL = 'https://api.labelary.com/v1/printers';
 
 const largestDots = (zpl: string, command: 'PW' | 'LL'): number => {
     const pattern = new RegExp(`\\^${command}\\s*(\\d+)`, 'gi');
@@ -308,46 +522,97 @@ export const zplLabelSize = (
     };
 };
 
-// rendered labels, by ZPL: the preview and the download that follows it call Labelary once
+// The prefix commands ZebraDesigner writes before each format (~CT~ ~CD, ~CC^: tilde, delimiter
+// and caret set to their default values, so no change at all; the first tilde is often missing).
+// The renderer does not know them and draws every format of the document as one label — 6 labels
+// came back as 1 on staging: they are removed before rendering.
+const DEFAULT_PREFIX_RESETS = /~?CT~~CD,~CC\^~CT~/g;
+
+// Labels a ZPL document prints: its ^XA … ^XZ formats that place something (^FO / ^FT), stored
+// formats (^DF) aside — the count Labelary gave on every family of staging documents. A renderer
+// that answers fewer labels has left some out.
+const printedLabels = (zpl: string): number =>
+    (zpl.match(/\^XA[\s\S]*?\^XZ/gi) ?? []).filter(
+        (format) => /\^F[OT]/i.test(format) && !/\^DF/i.test(format)
+    ).length;
+
+// rendered labels, by ZPL: the preview and the download that follows it call the renderer once
 const renderedLabels = new Map<string, Promise<Blob>>();
 const RENDERED_LABELS_KEPT = 20;
 
+type ZplPreviewAnswer = {
+    pdfs?: Array<{ pdfBase64?: string | null; index?: number | null } | null> | null;
+    labelCount?: number | null;
+    errors?: unknown;
+    labelErrors?: unknown;
+    nonSupportedCommands?: unknown;
+};
+
 /**
- * Renders a ZPL document into a PDF (one page per label) through the Labelary API.
- * Rejects when Labelary fails or when the content holds no label.
+ * Renders a ZPL document into a PDF, one page per label, through the ZPL preview of CELLA.
+ * Rejects when the renderer fails or does not render every label (content that holds no label
+ * included): a label is never left out in silence.
  */
 export const renderZplToPdf = (zplBytes: Uint8Array): Promise<Blob> => {
-    // ZPL commands are ASCII: a single-byte reading is enough for the size and the cache key
-    const zpl = new TextDecoder('windows-1252').decode(zplBytes);
+    // JSON carries text: UTF-8 for ^CI28 labels, Windows-1252 for the Latin-1 ones (^CI0)
+    const zpl = decodeDocumentText(zplBytes).replace(DEFAULT_PREFIX_RESETS, '');
     const cached = renderedLabels.get(zpl);
     if (cached) return cached;
 
     const { width, height } = zplLabelSize(zpl);
-    const rendering = fetch(
-        `${LABELARY_PRINTERS_URL}/${LABEL_DPMM}dpmm/labels/${width}x${height}/`,
-        {
-            method: 'POST',
-            headers: {
-                Accept: 'application/pdf',
-                // Labelary reads the body as raw ZPL with this content type (no URL decoding)
-                'Content-Type': 'application/x-www-form-urlencoded'
-            },
-            // the bytes as stored: a string body would be re-encoded as UTF-8 by fetch
-            body: new Blob([zplBytes])
-        }
-    ).then(async (response) => {
-        if (!response.ok) {
-            throw new Error(`Labelary HTTP ${response.status}: ${await response.text()}`);
-        }
-        // Labelary answers an empty PDF, with a count of 0, when there is no label to draw
-        if (response.headers.get('X-Total-Count') === '0') {
-            throw new Error('Labelary rendered no label');
-        }
-        return new Blob([await response.arrayBuffer()], { type: 'application/pdf' });
-    });
+    const abort = new AbortController();
+    const timeout = setTimeout(() => abort.abort(), ZPL_PREVIEW_TIMEOUT_MS);
+    const rendering = fetch(ZPL_PREVIEW_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+            zplData: zpl,
+            type: 'PDF',
+            // millimetres, as strings, like the request of the API
+            labelWidth: (width * 25.4).toFixed(2),
+            labelHeight: (height * 25.4).toFixed(2)
+        }),
+        signal: abort.signal
+    })
+        .then(async (response) => {
+            if (!response.ok) {
+                throw new Error(`ZPL preview HTTP ${response.status}: ${await response.text()}`);
+            }
+            const answer: ZplPreviewAnswer = await response.json();
+            const pdfs = Array.isArray(answer?.pdfs) ? answer.pdfs : [];
+            // one PDF per label, every one of them, as the API checks it: never a document short
+            // of a label (and no label at all for content that is not ZPL)
+            if (
+                pdfs.length === 0 ||
+                pdfs.some((pdf) => !pdf?.pdfBase64) ||
+                (typeof answer.labelCount === 'number' && answer.labelCount !== pdfs.length)
+            ) {
+                throw new Error(
+                    `ZPL preview: unusable answer ${JSON.stringify({
+                        labelCount: answer?.labelCount,
+                        pdfs: pdfs.length,
+                        errors: answer?.errors,
+                        labelErrors: answer?.labelErrors,
+                        nonSupportedCommands: answer?.nonSupportedCommands
+                    })}`
+                );
+            }
+            const printed = printedLabels(zpl);
+            if (pdfs.length < printed) {
+                throw new Error(`ZPL preview: ${pdfs.length} label(s) rendered out of ${printed}`);
+            }
+            const pages = pdfs
+                .slice()
+                .sort((a, b) => (a?.index ?? 0) - (b?.index ?? 0))
+                .map((pdf) => binaryStringToBytes(atob(pdf?.pdfBase64 as string)));
+            return new Blob([pages.length === 1 ? pages[0] : mergePdfPages(pages)], {
+                type: 'application/pdf'
+            });
+        })
+        .finally(() => clearTimeout(timeout));
 
     renderedLabels.set(zpl, rendering);
-    // a failed rendering is not kept: the next attempt calls Labelary again
+    // a failed rendering is not kept: the next attempt calls the renderer again
     rendering.catch(() => renderedLabels.delete(zpl));
     if (renderedLabels.size > RENDERED_LABELS_KEPT) {
         renderedLabels.delete(renderedLabels.keys().next().value as string);
@@ -378,8 +643,8 @@ export const saveBlobAs = (blob: Blob, fileName: string): void => {
 };
 
 /**
- * Downloads a document of the document history: a ZPL label as the PDF rendered by Labelary
- * (as the screen always did), any other document as it is stored.
+ * Downloads a document of the document history: a ZPL label as the PDF of its preview, one page
+ * per label (as the screen always did, then through Labelary), any other document as it is stored.
  */
 export const downloadDocumentFile = async (source: DocumentFileSource): Promise<void> => {
     const file = readDocumentFile(source);
