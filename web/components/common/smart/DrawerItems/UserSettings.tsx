@@ -17,7 +17,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 **/
-import { isoLangs, LanguageType } from '@helpers';
+import { isoLangs, LanguageType, RESERVED_USER_SETTING_CODES } from '@helpers';
 import { Row, Col, Divider, Select, Switch, Button, Modal } from 'antd';
 import { useRouter } from 'next/router';
 import { useSeason } from 'components/layouts/SeasonProvider';
@@ -78,7 +78,9 @@ export const UserSettings: FC = () => {
     const [isModalByScreenVisible, setIsModalByScreenVisible] = useState(false);
 
     const ResetUserConfigs = useCallback(async () => {
+        // never the rows the API manages itself: it refuses the whole deletion if one is in it
         const arrayOfIds = userSettings
+            .filter((item: any) => !RESERVED_USER_SETTING_CODES.includes(item.code))
             .map((item: any) => item.id)
             .filter(Boolean)
             .filter((id: any, index: number, self: any) => self.indexOf(id) === index);

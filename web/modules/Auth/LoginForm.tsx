@@ -21,6 +21,7 @@ import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { Logo, StyledForm, WelcomeText, WrapperLogin } from '@components';
 import { cookie, getPostLoginPath, META_DEFAULTS, showSuccess, showWarning } from '@helpers';
 import { Button, Form, Input } from 'antd';
+import { LinkButton } from 'components/common/dumb/Buttons/LinkButton';
 import { useAppDispatch, useAppState } from 'context/AppContext';
 import { useAuth } from 'context/AuthContext';
 import { gql } from 'graphql-request';
@@ -74,7 +75,6 @@ export const LoginForm = () => {
                                 __typename
                                 ... on WarehouseWorker {
                                     id
-                                    password
                                     username
                                     warehouseId
                                     resetPassword
@@ -95,14 +95,11 @@ export const LoginForm = () => {
 
                                 ... on IntegratorUser {
                                     id
-                                    password
                                     email
                                     integratorId
                                     integrator {
                                         id
                                         name
-                                        awsAccessKeyId
-                                        awsSecretAccessKey
                                     }
                                     userRoles {
                                         roleId
@@ -224,6 +221,11 @@ export const LoginForm = () => {
                             </Button>
                         )}
                     </Form.Item>
+                    <LinkButton
+                        title={t('forgot-password', {}, { default: 'Forgot password?' })}
+                        path="/forgot-password"
+                        type="link"
+                    />
                 </StyledForm>
             </WrapperLogin>
         </div>
