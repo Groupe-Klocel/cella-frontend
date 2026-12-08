@@ -20,6 +20,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 import {
     cookie,
     decodeJWT,
+    getLoginPath,
     OnlyChildrenType,
     showError,
     showSuccess,
@@ -64,6 +65,19 @@ const AuthContext = createContext<IAuthContext>(undefined!);
 export const AuthProvider: FC<OnlyChildrenType> = ({ children }: OnlyChildrenType) => {
     const { t } = useTranslation('global');
 
+    // Login errors are translated with the static catalog (locales/<locale>/global.json): the DB
+    // translations are only loaded once logged in. locales/ belongs to each customer repo (the
+    // overload pull never touches it), so a code may be missing there: show the API's own message
+    // rather than the raw code.
+    const loginErrorMessage = (error: any) => {
+        const apiError = error?.response?.errors?.[0];
+        const code = apiError?.extensions?.code;
+        // no GraphQL error code (network failure, gateway error page): a generic message, never
+        // the transport's own one, which quotes the whole request, password included
+        if (!code) return apiError?.message ?? t('error-login', {}, { default: 'Login error' });
+        return t(code, {}, { default: apiError?.message ?? code });
+    };
+
     const graphqlClient = new GraphQLClient(process.env.NEXT_PUBLIC_GRAPHQL_ENDPOINT as string);
 
     const { data: session } = useSession();
@@ -80,7 +94,7 @@ export const AuthProvider: FC<OnlyChildrenType> = ({ children }: OnlyChildrenTyp
             if (token) {
                 setHeader(token);
                 const user = decodeJWT(token);
-                  if (user && user.exp && user.exp * 1000 < Date.now()) {
+                if (user && user.exp && user.exp * 1000 < Date.now()) {
                     logout();
                 } else if (user) {
                     setUser(user);
@@ -111,7 +125,7 @@ export const AuthProvider: FC<OnlyChildrenType> = ({ children }: OnlyChildrenTyp
             }
         },
         onError: (error) => {
-            showError(error.message);
+            showError(loginErrorMessage(error));
         }
     });
 
@@ -195,7 +209,7 @@ export const AuthProvider: FC<OnlyChildrenType> = ({ children }: OnlyChildrenTyp
 
             return result;
         } catch (error: any) {
-            showError(t(error.response.errors[0].extensions.code));
+            showError(loginErrorMessage(error));
             await signOut({ redirect: false });
         }
     };
@@ -222,6 +236,9 @@ export const AuthProvider: FC<OnlyChildrenType> = ({ children }: OnlyChildrenTyp
     };
 
     const logout = async () => {
+        // the next login comes back to this page (helpers/utils/loginRedirect.ts): read it
+        // before anything navigates away
+        const loginPath = getLoginPath(router.asPath);
         cookie.remove('token');
         cookie.remove('user');
         cookie.remove('permissions');
@@ -235,7 +252,7 @@ export const AuthProvider: FC<OnlyChildrenType> = ({ children }: OnlyChildrenTyp
         if (session?.disconnectUrl) {
             window.location.href = session.disconnectUrl;
         }
-        router.push('/login');
+        router.push(loginPath);
         //router.reload();
     };
 

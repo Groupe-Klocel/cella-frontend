@@ -21,13 +21,16 @@ import { InfoCircleOutlined } from '@ant-design/icons';
 import { WrapperForm, ContentSpin } from '@components';
 import { showError, showSuccess, PASSWORD_POLICY_CONFIG_SCOPE } from '@helpers';
 import { useTranslationWithFallback as useTranslation } from '@helpers';
-import { Button, Checkbox, Col, Divider, InputNumber, Row, Space, Tooltip } from 'antd';
+import { Button, Checkbox, Col, Divider, Input, InputNumber, Row, Space, Tooltip } from 'antd';
 import { useAuth } from 'context/AuthContext';
 import { useAppDispatch } from 'context/AppContext';
 import { gql } from 'graphql-request';
 import { useCallback, useEffect, useState } from 'react';
 
 const CONFIG_SCOPE = PASSWORD_POLICY_CONFIG_SCOPE;
+// Password set by an administrator reset when the user has no email address. A text value, not a
+// checkbox setting: left empty, the API keeps its own default.
+const DEFAULT_PASSWORD_CODE = 'password_reset_default';
 
 interface SecuritySettingDefinition {
     code: string;
@@ -41,6 +44,9 @@ interface SecuritySettingDefinition {
         max: number;
         defaultValue: number;
     };
+    // config row holding the value when it is not the checkbox's own row: the checkbox then stays
+    // a 0/1 flag (an existing "1" must not turn into a value of 1)
+    valueCode?: string;
 }
 
 // Password policy settings (ticket #34727)
@@ -76,7 +82,11 @@ const SETTINGS: SecuritySettingDefinition[] = [
         code: 'password_expiration',
         labelKey: 'd:password-expiration',
         tooltipKey: 'd:password-expiration-tooltip',
-        section: 'rules'
+        section: 'rules',
+        // without a password_expiration_months row the API applies 12 months; unticked, the
+        // password never expires. 999 is the API's technical bound, not a business limit.
+        valueCode: 'password_expiration_months',
+        input: { min: 1, max: 999, defaultValue: 12 }
     },
     {
         code: 'password_max_login_attempts',
@@ -113,6 +123,8 @@ const SETTINGS: SecuritySettingDefinition[] = [
 
 interface SecuritySettingState {
     id?: string;
+    // id of the valueCode row, when the setting has one
+    valueId?: string;
     enabled: boolean;
     value: number;
 }
@@ -136,6 +148,9 @@ export const SecuritySettingsForm = ({ isEditable }: ISecuritySettingsFormProps)
         [code: string]: SecuritySettingState;
     } | null>(null);
     const [isSaving, setIsSaving] = useState(false);
+    const [defaultPassword, setDefaultPassword] = useState<{ id?: string; value: string }>({
+        value: ''
+    });
 
     const submitButton = t('actions:submit');
 
@@ -158,13 +173,15 @@ export const SecuritySettingsForm = ({ isEditable }: ISecuritySettingsFormProps)
             });
             const configs = queryInfo.configs.results;
             const newState: { [code: string]: SecuritySettingState } = {};
+            const findConfig = (code: string) =>
+                configs.find((item: any) => item.code.toLowerCase() === code.toLowerCase());
             SETTINGS.forEach((setting) => {
-                const config = configs.find(
-                    (item: any) => item.code.toLowerCase() === setting.code.toLowerCase()
-                );
-                const parsedValue = config ? parseInt(config.value) : NaN;
+                const config = findConfig(setting.code);
+                const valueConfig = setting.valueCode ? findConfig(setting.valueCode) : config;
+                const parsedValue = valueConfig ? parseInt(valueConfig.value) : NaN;
                 newState[setting.code] = {
                     id: config?.id,
+                    valueId: setting.valueCode ? valueConfig?.id : undefined,
                     enabled: isEnabledValue(config?.value),
                     value:
                         !isNaN(parsedValue) && parsedValue > 0
@@ -173,8 +190,10 @@ export const SecuritySettingsForm = ({ isEditable }: ISecuritySettingsFormProps)
                 };
             });
             setSettingsState(newState);
-        } catch (error) {
-            console.log('error', error);
+            const defaultConfig = findConfig(DEFAULT_PASSWORD_CODE);
+            setDefaultPassword({ id: defaultConfig?.id, value: defaultConfig?.value ?? '' });
+        } catch {
+            // not logged: the error quotes the request and the response, default password included
             showError(t('messages:error-getting-data'));
         }
     }, [graphqlRequestClient, t]);
@@ -209,8 +228,8 @@ export const SecuritySettingsForm = ({ isEditable }: ISecuritySettingsFormProps)
                 type: 'SET_CONFIGS',
                 configs: queryInfo.configs.results
             });
-        } catch (error) {
-            console.log('error', error);
+        } catch {
+            // the screen still works on the configs it read itself
         }
     };
 
@@ -236,38 +255,77 @@ export const SecuritySettingsForm = ({ isEditable }: ISecuritySettingsFormProps)
                 }
             }
         `;
+        const deleteMutation = gql`
+            mutation DeleteSecurityConfig($id: String!) {
+                deleteConfig(id: $id)
+            }
+        `;
 
         try {
+            // update the row when it exists, create it only when the setting is enabled
+            const saveConfig = async (
+                id: string | undefined,
+                code: string,
+                value: string,
+                enabled: boolean
+            ) => {
+                if (id) {
+                    await graphqlRequestClient.request(updateMutation, {
+                        id,
+                        input: { value }
+                    });
+                } else if (enabled) {
+                    await graphqlRequestClient.request(createMutation, {
+                        input: { scope: CONFIG_SCOPE, code, value }
+                    });
+                }
+            };
             for (const setting of SETTINGS) {
                 const state = settingsState[setting.code];
+                if (setting.valueCode) {
+                    // the checkbox row stays a 0/1 flag, the value has its own row
+                    await saveConfig(
+                        state.id,
+                        setting.code,
+                        state.enabled ? '1' : '0',
+                        state.enabled
+                    );
+                    await saveConfig(
+                        state.valueId,
+                        setting.valueCode,
+                        String(state.value),
+                        state.enabled
+                    );
+                    continue;
+                }
                 const targetValue = !state.enabled
                     ? '0'
                     : setting.input
                       ? String(state.value)
                       : '1';
-
-                if (state.id) {
-                    await graphqlRequestClient.request(updateMutation, {
-                        id: state.id,
-                        input: { value: targetValue }
-                    });
-                } else if (state.enabled) {
-                    await graphqlRequestClient.request(createMutation, {
-                        input: {
-                            scope: CONFIG_SCOPE,
-                            code: setting.code,
-                            value: targetValue
-                        }
-                    });
-                }
+                await saveConfig(state.id, setting.code, targetValue, state.enabled);
+            }
+            // created once a value is typed. Emptied, the row is deleted and the API falls back
+            // to its own default: an empty value cannot be stored (the generic update writes ''
+            // as NULL, and config.value is NOT NULL).
+            if (defaultPassword.value.trim()) {
+                await saveConfig(
+                    defaultPassword.id,
+                    DEFAULT_PASSWORD_CODE,
+                    defaultPassword.value,
+                    true
+                );
+            } else if (defaultPassword.id) {
+                await graphqlRequestClient.request(deleteMutation, { id: defaultPassword.id });
             }
             showSuccess(t('messages:success-updated'));
-            await refreshAppStateConfigs();
-            await loadConfigs();
-        } catch (error) {
-            console.log('error', error);
+        } catch {
             showError(t('messages:error-update-data'));
         }
+        // after a failure too: the rows saved before it must be updated, not created again, by the
+        // next save, so the screen shows what is actually stored
+        await refreshAppStateConfigs();
+        await loadConfigs();
         setIsSaving(false);
     };
 
@@ -330,6 +388,28 @@ export const SecuritySettingsForm = ({ isEditable }: ISecuritySettingsFormProps)
     return (
         <WrapperForm>
             <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+                <Row align="middle" gutter={16}>
+                    <Col span={12} style={{ paddingLeft: 32 }}>
+                        {t('d:password-reset-default')}
+                        <Tooltip title={t('d:password-reset-default-tooltip')}>
+                            <InfoCircleOutlined
+                                style={{ marginLeft: 8, color: 'rgba(0, 0, 0, 0.45)' }}
+                            />
+                        </Tooltip>
+                    </Col>
+                    <Col span={6}>
+                        <Input
+                            disabled={!isEditable}
+                            value={defaultPassword.value}
+                            placeholder="Cella123"
+                            autoComplete="off"
+                            maxLength={64}
+                            onChange={(e) =>
+                                setDefaultPassword({ ...defaultPassword, value: e.target.value })
+                            }
+                        />
+                    </Col>
+                </Row>
                 <Divider orientation="left">{t('common:password-rules')}</Divider>
                 {SETTINGS.filter((setting) => setting.section === 'rules').map(renderSetting)}
                 <Divider orientation="left">{t('common:password-complexity')}</Divider>

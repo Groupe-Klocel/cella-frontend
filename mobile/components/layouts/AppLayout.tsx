@@ -449,6 +449,7 @@ const AppLayout = ({ Component, pageProps, getLayout, Layout }: AppLayoutProps) 
         userSettingsLoading === false &&
         router.pathname !== '/login' &&
         router.pathname !== '/reset-password' &&
+        router.pathname !== '/forgot-password' &&
         user?.id != null
     ) {
         return <ScreenSpin />;

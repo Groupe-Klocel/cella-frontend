@@ -21,7 +21,7 @@ import { AppLink, ContentSpin, DetailsList, HeaderContent } from '@components';
 import { Alert, Button, Layout, Space, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { toDataUrl } from 'modules/CustomObjects/Elements/DocumentPreview';
-import { useTranslationWithFallback as useTranslation } from '@helpers';
+import { formatDividedValue, useTranslationWithFallback as useTranslation } from '@helpers';
 import { FC, useEffect, useMemo, useState } from 'react';
 import styled from 'styled-components';
 import {
@@ -161,6 +161,14 @@ const ItemDetailComponent: FC<ISingleItemProps> = (props: ISingleItemProps) => {
     const dateOnlyDetailFields = Object.keys(props.dataModel.fieldsInfo)
         .filter((key) => props.dataModel.fieldsInfo[key].dateOnly)
         .map((key) => key.replaceAll('{', '_').replaceAll('}', ''));
+
+    // fields stored in a base unit and shown converted (`displayDivisor` carried by the model)
+    const dividedDetailFields = Object.keys(props.dataModel.fieldsInfo)
+        .filter((key) => props.dataModel.fieldsInfo[key].displayDivisor)
+        .map((key) => ({
+            name: key.replaceAll('{', '_').replaceAll('}', ''),
+            fieldInfo: props.dataModel.fieldsInfo[key]
+        }));
 
     // fields holding an attached document, displayed as a link (flag carried by the model)
     const documentLinkDetailFields = Object.keys(props.dataModel.fieldsInfo)
@@ -354,6 +362,14 @@ const ItemDetailComponent: FC<ISingleItemProps> = (props: ISingleItemProps) => {
                 const value = flattenedData[key];
                 if (typeof value === 'string' && !isNaN(new Date(value).getTime())) {
                     flattenedData[key] = dayjs(setUTCDateTime(value)).format('YYYY-MM-DD');
+                }
+            });
+            // A field carrying `displayDivisor` in the model is stored in a base unit (a box volume
+            // in mm³): the display copy shows it converted (m³); `props.setData` keeps the stored value
+            dividedDetailFields.forEach(({ name, fieldInfo }) => {
+                const value = flattenedData[name];
+                if (typeof value === 'number') {
+                    flattenedData[name] = formatDividedValue(value, fieldInfo, router.locale);
                 }
             });
             // A field flagged `documentLink` in the model holds an attached document (base64 data

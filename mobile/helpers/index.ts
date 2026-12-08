@@ -28,3 +28,4 @@ export * from './utils/appointmentStatuses';
 export * from './utils/appointmentFieldRules';
 export * from './configs/env';
 export * from './configs/misc';
+export * from './utils/loginRedirect';

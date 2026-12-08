@@ -17,7 +17,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 **/
-import { ExportOutlined, MenuOutlined, SettingOutlined } from '@ant-design/icons';
+import { ExportOutlined, LockOutlined, MenuOutlined, SettingOutlined } from '@ant-design/icons';
 import { DrawerItems, ProfileMenu, UserSettings } from '@components';
 import { Button, Col, Layout, Row, Space } from 'antd';
 import { useAppState, useAppDispatch } from 'context/AppContext';
@@ -34,6 +34,7 @@ import { FC, useCallback, useEffect, useRef, useState } from 'react';
 import styled from 'styled-components';
 import { useThemeSwitcher } from 'react-css-theme-switcher';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import { gql } from 'graphql-request';
 import { SeasonDecorLayers, SeasonLeftExtras, SeasonLogo } from './SeasonDecor';
 
@@ -80,6 +81,7 @@ export interface IHeaderProps {
 const Header: FC<IHeaderProps> = ({ showMenuButton = false, onMenuButtonClick }: IHeaderProps) => {
     const { t } = useTranslation();
     const { user, logout } = useAuth();
+    const router = useRouter();
     const { switcher } = useThemeSwitcher();
     const [timeLeft, setTimeLeft] = useState<number | null>(null);
     const [firstValue, setFirstValue] = useState<boolean>(false);
@@ -203,6 +205,12 @@ const Header: FC<IHeaderProps> = ({ showMenuButton = false, onMenuButtonClick }:
             title: t('menu:settings'),
             icon: <SettingOutlined />,
             onClick: () => setIsSearchDrawerOpen(true)
+        },
+        {
+            key: 'change-password',
+            title: t('menu:change-password'),
+            icon: <LockOutlined />,
+            onClick: () => router.push('/reset-password')
         },
         {
             key: 'logout',

@@ -12,5 +12,11 @@
     "SSO-000004": "The 'sso_front_secret' field is missing or invalid.",
     "SSO-000005": "The SSO token is invalid or has expired. Please log in again.",
     "SSO-000006": "Unable to verify the SSO token. Please contact the administrator.",
-    "PASSWORD-000140": "Account locked after too many failed login attempts"
+    "PASSWORD-000140": "Account locked after too many failed login attempts",
+    "forgot-password": "Forgot password?",
+    "forgot-password-intro": "Enter your username: if your account has an email address, a link to choose a new password will be sent to it.",
+    "send-link": "Send me a link",
+    "reset-link-sent": "If this account has an email address, a link valid for one hour has been sent to it. Otherwise, please contact an administrator to reset your password.",
+    "back-to-login": "Back to login",
+    "error-login": "Error login in"
 }
