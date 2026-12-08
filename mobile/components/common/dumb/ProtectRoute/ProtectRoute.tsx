@@ -18,7 +18,7 @@ You should have received a copy of the GNU General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 **/
 import { ScreenSpin } from '@components';
-import { cookie, OnlyChildrenType, showError, showWarning } from '@helpers';
+import { cookie, getLoginPath, OnlyChildrenType, showError, showWarning } from '@helpers';
 import { useRouter } from 'next/router';
 import { useAuth } from 'context/AuthContext';
 import { GetMyInfoQuery, useGetMyInfoQuery } from 'generated/graphql';
@@ -63,7 +63,7 @@ const ProtectRoute: any | null = ({ children }: OnlyChildrenType) => {
             delete tmpUser['userRoles'];
             setUserInfo(data.me);
             if (JSON.stringify(tmpUser) !== JSON.stringify(user)) {
-                router.push('/login');
+                router.push(getLoginPath(router.asPath));
             }
             if (tmpUser.resetPassword) {
                 router.push('/reset-password');
@@ -80,7 +80,8 @@ const ProtectRoute: any | null = ({ children }: OnlyChildrenType) => {
     }, [isLoading, error]);
 
     if (loading || (!isAuthenticated && router.pathname !== '/login')) {
-        router.push('/login');
+        // the page asked for is the one the login sends back to (helpers/utils/loginRedirect.ts)
+        router.push(getLoginPath(router.asPath));
         return <ScreenSpin />;
     }
     return children;
