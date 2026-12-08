@@ -153,6 +153,11 @@ export type FieldInfo = {
     // same thing for the API (e.g. cubing tags: null = any, [] = none): an emptied selection is
     // sent as null
     emptyListAsNull?: boolean;
+    // the API stores the value in a base unit (a box volume in mm³): the detail shows it divided by
+    // `displayDivisor` and rounded to `numberPrecision` decimals (mm³ → m³: 1e9, the unit being in
+    // the field label); a list shows it in a page column (`extraColumns`) calling
+    // `formatDividedValue`. Display only: forms and filters keep the stored value
+    displayDivisor?: number;
 };
 
 export type FieldsInfo = {

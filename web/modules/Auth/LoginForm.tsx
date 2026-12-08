@@ -19,8 +19,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 **/
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { Logo, StyledForm, WelcomeText, WrapperLogin } from '@components';
-import { cookie, META_DEFAULTS, showSuccess, showWarning } from '@helpers';
+import { cookie, getPostLoginPath, META_DEFAULTS, showSuccess, showWarning } from '@helpers';
 import { Button, Form, Input } from 'antd';
+import { LinkButton } from 'components/common/dumb/Buttons/LinkButton';
 import { useAppDispatch, useAppState } from 'context/AppContext';
 import { useAuth } from 'context/AuthContext';
 import { gql } from 'graphql-request';
@@ -74,7 +75,6 @@ export const LoginForm = () => {
                                 __typename
                                 ... on WarehouseWorker {
                                     id
-                                    password
                                     username
                                     warehouseId
                                     resetPassword
@@ -95,14 +95,11 @@ export const LoginForm = () => {
 
                                 ... on IntegratorUser {
                                     id
-                                    password
                                     email
                                     integratorId
                                     integrator {
                                         id
                                         name
-                                        awsAccessKeyId
-                                        awsSecretAccessKey
                                     }
                                     userRoles {
                                         roleId
@@ -130,7 +127,8 @@ export const LoginForm = () => {
                                 router.push('/reset-password');
                                 showWarning(t('please-reset-password'));
                             } else {
-                                router.push('/');
+                                // back to the page asked for before the login (/login?redirect=…)
+                                router.push(getPostLoginPath(router.query));
                                 showSuccess(t('login-success'));
                             }
                         }
@@ -212,13 +210,22 @@ export const LoginForm = () => {
                         {ssoProvider && (
                             <Button
                                 type="default"
-                                onClick={() => signIn('oidc')}
+                                onClick={() =>
+                                    // comes back to this very URL (signIn's default
+                                    // callbackUrl), ?redirect=… included
+                                    signIn('oidc')
+                                }
                                 style={{ marginLeft: '10px' }}
                             >
                                 SSO
                             </Button>
                         )}
                     </Form.Item>
+                    <LinkButton
+                        title={t('forgot-password', {}, { default: 'Forgot password?' })}
+                        path="/forgot-password"
+                        type="link"
+                    />
                 </StyledForm>
             </WrapperLogin>
         </div>

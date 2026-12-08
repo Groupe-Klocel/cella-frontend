@@ -33,10 +33,7 @@ import {
     DeleteWarehouseWorkerMutation,
     DeleteWarehouseWorkerMutationVariables,
     ModeEnum,
-    ResetWarehouseWorkerPasswordMutation,
-    ResetWarehouseWorkerPasswordMutationVariables,
-    useDeleteWarehouseWorkerMutation,
-    useResetWarehouseWorkerPasswordMutation
+    useDeleteWarehouseWorkerMutation
 } from 'generated/graphql';
 import { WarehouseWorkerDetailsExtra } from 'modules/WarehouseWorkers/Elements/WarehouseWorkerDetailsExtra';
 import { useAuth } from 'context/AuthContext';
@@ -93,30 +90,48 @@ const WarehouseWorkerPage: PageComponent = () => {
         };
     };
 
-    // RESET PASSWORD MUTATION
-    const { mutate: ResetPasswordMutate, isPending: ResetPasswordLoading } =
-        useResetWarehouseWorkerPasswordMutation<Error>(graphqlRequestClient, {
-            onSuccess: (
-                data: ResetWarehouseWorkerPasswordMutation,
-                _variables: ResetWarehouseWorkerPasswordMutationVariables,
-                _context: any
-            ) => {
-                router.push(`/warehouse-workers`);
-                showSuccess(t('messages:success-password-reset'));
-            },
-            onError: (err) => {
-                showError(t('messages:error-password-reset'));
+    // RESET PASSWORD (also unlocks a locked account). A user with an email address receives a link
+    // to choose a new password; without one, the password becomes the warehouse's default password
+    // (Security screen), to change at the next login.
+    const [resetLoading, setResetLoading] = useState(false);
+    const resetPassword = async (workerId: string) => {
+        setResetLoading(true);
+        try {
+            const result: any = await graphqlRequestClient.request(
+                gql`
+                    mutation ($id: String!) {
+                        resetWarehouseWorkerPassword(id: $id) {
+                            __typename
+                            ... on ResetPasswordSuccess {
+                                emailSent
+                            }
+                        }
+                    }
+                `,
+                { id: workerId }
+            );
+            const reset = result?.resetWarehouseWorkerPassword;
+            if (reset?.__typename !== 'ResetPasswordSuccess') {
+                throw new Error('reset refused');
             }
-        });
+            showSuccess(
+                t(
+                    reset.emailSent
+                        ? 'messages:reset-link-emailed'
+                        : 'messages:success-password-reset'
+                )
+            );
+            router.push(`/warehouse-workers`);
+        } catch (error) {
+            showError(t('messages:error-password-reset'));
+        }
+        setResetLoading(false);
+    };
 
-    const ResetWarehouseWorkerPassword = ({
-        id
-    }: ResetWarehouseWorkerPasswordMutationVariables) => {
+    const ResetWarehouseWorkerPassword = (workerId: string) => {
         Modal.confirm({
             title: t('messages:password-reset-confirm'),
-            onOk: () => {
-                ResetPasswordMutate({ id });
-            },
+            onOk: () => resetPassword(workerId),
             okText: t('messages:confirm'),
             cancelText: t('messages:cancel')
         });
@@ -218,8 +233,8 @@ const WarehouseWorkerPage: PageComponent = () => {
                             type="primary"
                         />
                         <Button
-                            loading={ResetPasswordLoading}
-                            onClick={() => ResetWarehouseWorkerPassword({ id: data?.id })}
+                            loading={resetLoading}
+                            onClick={() => ResetWarehouseWorkerPassword(data?.id)}
                         >
                             {t('actions:reset-password')}
                         </Button>
