@@ -22,6 +22,7 @@ import { Button, Input, Form, Select, Modal, Space, InputNumber } from 'antd';
 import { useTranslationWithFallback as useTranslation } from '@helpers';
 import { useEffect, useState, useMemo } from 'react';
 import { useAuth } from 'context/AuthContext';
+import { PasswordRulesReminder } from 'modules/Auth/PasswordRulesReminder';
 import { useRouter } from 'next/router';
 import {
     showError,
@@ -183,6 +184,7 @@ export const AddWarehouseWorkerForm = () => {
                 <Form.Item
                     name="password"
                     label={password}
+                    extra={<PasswordRulesReminder newAccount />}
                     dependencies={['username', 'email']}
                     rules={[
                         {

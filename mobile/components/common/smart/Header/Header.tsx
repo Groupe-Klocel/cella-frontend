@@ -32,7 +32,7 @@ import {
     showError,
     getEnvironmentLabel
 } from '@helpers';
-import { LogoutOutlined, MenuOutlined, UserOutlined } from '@ant-design/icons';
+import { LockOutlined, LogoutOutlined, MenuOutlined, UserOutlined } from '@ant-design/icons';
 import Link from 'next/link';
 import Text from 'antd/lib/typography/Text';
 import { LanguageSelector } from 'components/common/smart/LanguageSelector/LanguageSelector';
@@ -205,6 +205,16 @@ const Header: FC = () => {
                 )}
                 <StyledCol>
                     <LanguageSelector />
+                </StyledCol>
+                <StyledCol>
+                    <Link href="/reset-password">
+                        <Button
+                            type="text"
+                            icon={<LockOutlined />}
+                            title={t('menu:change-password')}
+                            aria-label={t('menu:change-password')}
+                        />
+                    </Link>
                 </StyledCol>
                 <StyledCol>
                     <Button type="text" icon={<LogoutOutlined />} onClick={() => logout()} />

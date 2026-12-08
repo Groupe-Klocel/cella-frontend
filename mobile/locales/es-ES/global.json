@@ -12,5 +12,11 @@
     "SSO-000004": "El campo 'sso_front_secret' falta o no es válido.",
     "SSO-000005": "El token SSO no es válido o ha expirado. Por favor, vuelva a iniciar sesión.",
     "SSO-000006": "No se puede verificar el token SSO. Por favor, póngase en contacto con el administrador.",
-    "PASSWORD-000140": "Cuenta bloqueada tras demasiados intentos de inicio de sesión fallidos"
+    "PASSWORD-000140": "Cuenta bloqueada tras demasiados intentos de inicio de sesión fallidos",
+    "forgot-password": "¿Olvidó su contraseña?",
+    "forgot-password-intro": "Introduzca su nombre de usuario: si su cuenta tiene una dirección de correo electrónico, se enviará a ella un enlace para elegir una nueva contraseña.",
+    "send-link": "Recibir un enlace",
+    "reset-link-sent": "Si esta cuenta tiene una dirección de correo electrónico, se ha enviado a ella un enlace válido durante una hora. De lo contrario, póngase en contacto con un administrador para restablecer su contraseña.",
+    "back-to-login": "Volver al inicio de sesión",
+    "error-login": "Error al iniciar sesión"
 }

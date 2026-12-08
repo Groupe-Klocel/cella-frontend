@@ -21,6 +21,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 export interface PasswordPolicy {
     passwordLength: number;
     passwordMinDifferencePercent: number;
+    passwordHistoryCount: number;
     passwordCheckPersonalInfo: boolean;
     passwordRequireUppercase: boolean;
     passwordRequireLowercase: boolean;
@@ -30,10 +31,17 @@ export interface PasswordPolicy {
 
 export const PASSWORD_POLICY_CONFIG_SCOPE = 'security';
 
+// warehouse_worker_setting codes the API manages itself and refuses to delete through the generic
+// mutations (password_policy_exempt: the per-worker exemption from the password policy). They are
+// not user preferences: kept out of the user settings, so that "reset settings" never sends them.
+export const RESERVED_USER_SETTING_CODES = ['password_policy_exempt'];
+
 // Password policy configs (scope: security):
 // - password_length: minimum password length (default 6)
 // - password_min_difference_percent: minimum % of difference with the
 //   previous password, 0 = check disabled (default 0)
+// - password_history_count: number of previous passwords that cannot be
+//   reused, 0 = check disabled (default 0)
 // - password_check_personal_info: forbid personal information and simple
 //   patterns in the password, 0/1 (default 0)
 // - password_require_uppercase / password_require_lowercase /
@@ -56,10 +64,12 @@ export const getPasswordPolicy = (configs: any[] | undefined): PasswordPolicy =>
     const parsedDifferencePercent = parseInt(
         findValueByCode(configs, 'password_min_difference_percent')
     );
+    const parsedHistoryCount = parseInt(findValueByCode(configs, 'password_history_count'));
 
     return {
         passwordLength: parsedLength > 0 ? parsedLength : 6,
         passwordMinDifferencePercent: parsedDifferencePercent > 0 ? parsedDifferencePercent : 0,
+        passwordHistoryCount: parsedHistoryCount > 0 ? parsedHistoryCount : 0,
         passwordCheckPersonalInfo: isEnabled(
             findValueByCode(configs, 'password_check_personal_info')
         ),

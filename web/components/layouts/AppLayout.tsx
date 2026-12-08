@@ -24,7 +24,7 @@ import { useAuth } from 'context/AuthContext';
 import { useRouter } from 'next/router';
 import { useCallback, useEffect, useState } from 'react';
 import { PageWithMainLayoutType } from 'helpers/types/pageWithLayout';
-import { cookie, showError, FIELD_RULES_SUFFIX } from '@helpers';
+import { cookie, showError, FIELD_RULES_SUFFIX, RESERVED_USER_SETTING_CODES } from '@helpers';
 import { gql, GraphQLClient } from 'graphql-request';
 import { ScreenSpin } from '@components';
 import { useTranslationWithFallback as useTranslation } from '@helpers';
@@ -125,6 +125,11 @@ const AppLayout = ({ Component, pageProps, getLayout, Layout }: AppLayoutProps) 
 
         try {
             let queryInfo: any = await graphqlRequestClient.request(query, variables);
+            // the rows the API manages itself are not user preferences (see the constant)
+            queryInfo.warehouseWorkerSettings.results =
+                queryInfo.warehouseWorkerSettings.results.filter(
+                    (item: any) => !RESERVED_USER_SETTING_CODES.includes(item.code)
+                );
 
             const containsTestCode = queryInfo.warehouseWorkerSettings.results.some(
                 (item: any) => item.code === 'globalParameters'
@@ -307,6 +312,7 @@ const AppLayout = ({ Component, pageProps, getLayout, Layout }: AppLayoutProps) 
         !appDataLoaded &&
         router.pathname !== '/login' &&
         router.pathname !== '/reset-password' &&
+        router.pathname !== '/forgot-password' &&
         user?.id != null
     ) {
         return <ScreenSpin />;
