@@ -717,6 +717,31 @@ export const HandlingUnitOutboundModelV2: ModelType = {
             config: null,
             param: null
         },
+        // computed by the functions from the dimensions of the HU, stored in mm³, shown in m³: the
+        // detail converts it (`displayDivisor`); the Boxes and Shipping units lists fetch it and
+        // show it in a column of their own (`extraColumns`), not in the generic list columns
+        volume: {
+            isListRequested: true,
+            isDefaultHiddenList: false,
+            isExcludedFromList: true,
+            isSortable: false,
+            searchingFormat: null,
+            isDetailRequested: true,
+            isExcludedFromDetail: false,
+            detailGroup: null,
+            link: null,
+            addEditFormat: null,
+            addEditStep: null,
+            maxLength: null,
+            displayName: null,
+            isMandatory: false,
+            minRule: null,
+            maxRule: null,
+            config: null,
+            param: null,
+            numberPrecision: 3,
+            displayDivisor: 1000000000
+        },
         intermediateWeight1: {
             isListRequested: false,
             isDefaultHiddenList: false,

@@ -191,6 +191,20 @@ function isNumeric(num: any) {
     return !isNaN(num);
 }
 
+// A value the API stores in a base unit, shown converted: divided by the field's `displayDivisor`
+// (a box volume, stored in mm³, shown in m³: 1e9) and rounded to its `numberPrecision` (3 by default)
+function formatDividedValue(
+    value: number,
+    fieldInfo: { displayDivisor?: number; numberPrecision?: number },
+    locale?: string
+): string {
+    const digits = fieldInfo.numberPrecision ?? 3;
+    return (value / (fieldInfo.displayDivisor || 1)).toLocaleString(locale, {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits
+    });
+}
+
 function isUrl(str: string): boolean {
     try {
         new URL(str);
@@ -649,6 +663,7 @@ const findAllByScope = (items: any[], scope: string) => {
 
 export {
     isNumeric,
+    formatDividedValue,
     formatDigitsForData,
     isFloat,
     isUrl,

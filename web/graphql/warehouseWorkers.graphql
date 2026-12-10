@@ -20,7 +20,6 @@ query GetMyInfo {
         __typename
         ... on WarehouseWorker {
             id
-            password
             username
             warehouseId
             resetPassword
@@ -41,14 +40,11 @@ query GetMyInfo {
 
         ... on IntegratorUser {
             id
-            password
             email
             integratorId
             integrator {
                 id
                 name
-                awsAccessKeyId
-                awsSecretAccessKey
             }
             userRoles {
                 roleId

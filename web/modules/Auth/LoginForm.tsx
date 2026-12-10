@@ -19,8 +19,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 **/
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { Logo, StyledForm, WelcomeText, WrapperLogin } from '@components';
-import { cookie, META_DEFAULTS, showSuccess, showWarning } from '@helpers';
+import { cookie, getPostLoginPath, META_DEFAULTS, showSuccess, showWarning } from '@helpers';
 import { Button, Form, Input } from 'antd';
+import { LinkButton } from 'components/common/dumb/Buttons/LinkButton';
 import { useAppDispatch, useAppState } from 'context/AppContext';
 import { useAuth } from 'context/AuthContext';
 import { gql } from 'graphql-request';
@@ -64,13 +65,9 @@ export const LoginForm = () => {
 
     const [form] = Form.useForm();
     useEffect(() => {
-        console.log('if isAuthenticated');
         if (isAuthenticated) {
-            console.log('isAuthenticated', isAuthenticated);
             const token = cookie.get('token');
-            console.log('if token');
             if (token) {
-                console.log('token', token);
                 try {
                     const query = gql`
                         query GetMyInfo {
@@ -78,7 +75,6 @@ export const LoginForm = () => {
                                 __typename
                                 ... on WarehouseWorker {
                                     id
-                                    password
                                     username
                                     warehouseId
                                     resetPassword
@@ -99,14 +95,11 @@ export const LoginForm = () => {
 
                                 ... on IntegratorUser {
                                     id
-                                    password
                                     email
                                     integratorId
                                     integrator {
                                         id
                                         name
-                                        awsAccessKeyId
-                                        awsSecretAccessKey
                                     }
                                     userRoles {
                                         roleId
@@ -128,16 +121,14 @@ export const LoginForm = () => {
                     `;
 
                     graphqlRequestClient.request(query).then((data: any) => {
-                        console.log('if data.me');
                         if (data.me) {
-                            console.log('data.me', data.me);
                             setUserInfo(data.me);
                             if (data.me.resetPassword === true) {
                                 router.push('/reset-password');
                                 showWarning(t('please-reset-password'));
                             } else {
-                                console.log('redirect to /');
-                                router.push('/');
+                                // back to the page asked for before the login (/login?redirect=…)
+                                router.push(getPostLoginPath(router.query));
                                 showSuccess(t('login-success'));
                             }
                         }
@@ -219,13 +210,22 @@ export const LoginForm = () => {
                         {ssoProvider && (
                             <Button
                                 type="default"
-                                onClick={() => signIn('oidc')}
+                                onClick={() =>
+                                    // comes back to this very URL (signIn's default
+                                    // callbackUrl), ?redirect=… included
+                                    signIn('oidc')
+                                }
                                 style={{ marginLeft: '10px' }}
                             >
                                 SSO
                             </Button>
                         )}
                     </Form.Item>
+                    <LinkButton
+                        title={t('forgot-password', {}, { default: 'Forgot password?' })}
+                        path="/forgot-password"
+                        type="link"
+                    />
                 </StyledForm>
             </WrapperLogin>
         </div>
