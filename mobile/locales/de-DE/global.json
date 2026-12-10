@@ -12,5 +12,11 @@
     "SSO-000004": "Das Feld 'sso_front_secret' fehlt oder ist ungültig.",
     "SSO-000005": "Das SSO-Token ist ungültig oder abgelaufen. Bitte melden Sie sich erneut an.",
     "SSO-000006": "Das SSO-Token konnte nicht überprüft werden. Bitte kontaktieren Sie den Administrator.",
-    "PASSWORD-000140": "Konto nach zu vielen fehlgeschlagenen Anmeldeversuchen gesperrt"
+    "PASSWORD-000140": "Konto nach zu vielen fehlgeschlagenen Anmeldeversuchen gesperrt",
+    "forgot-password": "Passwort vergessen?",
+    "forgot-password-intro": "Geben Sie Ihren Benutzernamen ein: Wenn Ihr Konto eine E-Mail-Adresse hat, wird ein Link zum Festlegen eines neuen Passworts an diese gesendet.",
+    "send-link": "Link anfordern",
+    "reset-link-sent": "Wenn dieses Konto eine E-Mail-Adresse hat, wurde ein eine Stunde gültiger Link an diese gesendet. Andernfalls wenden Sie sich an einen Administrator, um Ihr Passwort zurücksetzen zu lassen.",
+    "back-to-login": "Zurück zur Anmeldung",
+    "error-login": "Anmeldefehler"
 }
