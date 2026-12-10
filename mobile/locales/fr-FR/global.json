@@ -12,5 +12,11 @@
     "SSO-000004": "Le champ 'sso_front_secret' est absent ou invalide.",
     "SSO-000005": "Le token SSO est invalide ou a expiré. Veuillez vous reconnecter.",
     "SSO-000006": "Impossible de vérifier le token SSO. Veuillez contacter l'administrateur.",
-    "PASSWORD-000140": "Compte verrouillé après trop de tentatives de connexion échouées"
+    "PASSWORD-000140": "Compte verrouillé après trop de tentatives de connexion échouées",
+    "forgot-password": "Mot de passe oublié ?",
+    "forgot-password-intro": "Saisissez votre identifiant : si votre compte a une adresse email, un lien pour choisir un nouveau mot de passe y sera envoyé.",
+    "send-link": "Recevoir un lien",
+    "reset-link-sent": "Si ce compte a une adresse email, un lien valable une heure y a été envoyé. Sinon, adressez-vous à un administrateur pour réinitialiser votre mot de passe.",
+    "back-to-login": "Retour à la connexion",
+    "error-login": "Erreur de connexion"
 }
