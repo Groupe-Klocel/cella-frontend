@@ -18,22 +18,31 @@ You should have received a copy of the GNU General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 **/
 import { WrapperForm, ContentSpin } from '@components';
-import { showError, showSuccess } from '@helpers';
+import { findCodeByScopeAndValue, showError, showSuccess } from '@helpers';
 import { useTranslationWithFallback as useTranslation } from '@helpers';
-import { useEffect } from 'react';
-import parameters from '../../../../../common/parameters.json';
+import { useEffect, useMemo } from 'react';
+import parametersJson from '../../../../../common/parameters.json';
 import { Modal } from 'antd';
-import configs from '../../../../../common/configs.json';
+import configsJson from '../../../../../common/configs.json';
 import { useAppDispatch, useAppState } from 'context/AppContext';
 
 export interface IHandlingUnitOutboundChecksProps {
     dataToCheck: any;
 }
 
+// Status / type codes are warehouse configs and parameters (scopes handling_unit_outbound_status
+// and handling_unit_type), resolved by their semantic value; common/*.json only provides the
+// canonical defaults when a row is missing.
+const codeOf = (items: any[] | undefined, scope: string, value: string, fallback: number) => {
+    const code = parseInt(findCodeByScopeAndValue(items ?? [], scope, value), 10);
+    return Number.isNaN(code) ? fallback : code;
+};
+
 export const HandlingUnitOutboundChecks = ({ dataToCheck }: IHandlingUnitOutboundChecksProps) => {
     const { t } = useTranslation();
     const state = useAppState();
     const dispatch = useAppDispatch();
+    const { configs, parameters } = state;
 
     const {
         processName,
@@ -45,165 +54,169 @@ export const HandlingUnitOutboundChecks = ({ dataToCheck }: IHandlingUnitOutboun
 
     const storedObject = state[processName] || {};
 
+    const huoStatus = useMemo(
+        () => ({
+            cancelled: codeOf(
+                configs,
+                'handling_unit_outbound_status',
+                'Cancelled',
+                configsJson.HANDLING_UNIT_OUTBOUND_STATUS_CANCELLED
+            ),
+            toBeLoaded: codeOf(
+                configs,
+                'handling_unit_outbound_status',
+                'To be loaded',
+                configsJson.HANDLING_UNIT_OUTBOUND_STATUS_TO_BE_LOADED
+            ),
+            loaded: codeOf(
+                configs,
+                'handling_unit_outbound_status',
+                'Loaded',
+                configsJson.HANDLING_UNIT_OUTBOUND_STATUS_LOADED
+            )
+        }),
+        [configs]
+    );
+    const palletHuType = useMemo(
+        () =>
+            codeOf(
+                parameters,
+                'handling_unit_type',
+                'Pallet',
+                parametersJson.HANDLING_UNIT_TYPE_PALLET
+            ),
+        [parameters]
+    );
+
+    // Refuse the scan: message, then the form is reset for the next scan
+    const reject = (messageKey: string) => {
+        showError(t(messageKey));
+        setResetForm(true);
+        setScannedInfo(undefined);
+    };
+
     useEffect(() => {
         if (scannedInfo && handlingUnitOutboundInfos) {
-            if (
-                // If Support/Box exist
-                handlingUnitOutboundInfos.handlingUnitOutbounds?.count !== 0
+            const box = handlingUnitOutboundInfos.handlingUnitOutbounds?.results?.[0];
+            const load = storedObject.step10?.data?.load;
+            if (!box) {
+                // Support/Box does not exist
+                reject('messages:no-support');
+            } else if (box.status == huoStatus.cancelled) {
+                // A cancelled box is refused first: when it was cancelled before being prepared
+                // its handling unit is deleted (handlingUnit is null), and its status (2000) is
+                // beyond "to be loaded", so no other check below may describe it (ticket #37910)
+                reject('messages:box-cancelled');
+            } else if (
+                // Support/Box is consistent with Load
+                box.handlingUnit?.type != palletHuType &&
+                box.carrierShippingMode?.toBePalletized == true
+            ) {
+                reject('messages:wait-support');
+            } else if (
+                // Support/Box is a children
+                box.handlingUnit?.parentHandlingUnitId != null
+            ) {
+                reject('messages:support-box-children');
+            } else if (
+                // Support/Box loaded on this load: offer to unload it
+                box.status == huoStatus.loaded &&
+                box.loadId == load?.id
+            ) {
+                const onFinish = async () => {
+                    const res = await fetch(`/api/preparation-management/validateUnload/`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            box,
+                            load
+                        })
+                    });
+
+                    const { response } = res.ok ? await res.json() : { response: undefined };
+                    if (res.ok && response?.updatedLoad) {
+                        showSuccess(t('messages:unload-success'));
+                        dispatch({
+                            type: 'UPDATE_BY_STEP',
+                            processName,
+                            stepName: 'step10',
+                            object: {
+                                ...storedObject.step10,
+                                data: {
+                                    ...storedObject.step10.data,
+                                    load: {
+                                        ...storedObject.step10.data.load,
+                                        numberHuLoaded: response.updatedLoad.numberHuLoaded,
+                                        weight: response.updatedLoad.weight,
+                                        status: response.updatedLoad.status
+                                    }
+                                }
+                            }
+                        });
+                        setResetForm(true);
+                        setScannedInfo(null);
+                    } else {
+                        showError(t('messages:load-failed'));
+                    }
+                };
+                const onBack = () => {
+                    setResetForm(true);
+                    setScannedInfo(null);
+                };
+                Modal.confirm({
+                    title: (
+                        <span style={{ fontSize: '14px' }}>
+                            {t('messages:message-unload', {
+                                name: box.name
+                            })}
+                        </span>
+                    ),
+                    onOk: () => {
+                        onFinish();
+                    },
+                    onCancel: () => {
+                        onBack();
+                    },
+                    okText: t('messages:confirm'),
+                    cancelText: t('messages:cancel'),
+                    bodyStyle: { fontSize: '2px' }
+                });
+            } else if (
+                // Support/Box is to be loaded
+                box.status == huoStatus.toBeLoaded
             ) {
                 if (
-                    // If Support/Box is consistent with Load
-                    handlingUnitOutboundInfos.handlingUnitOutbounds?.results[0].handlingUnit.type !=
-                        parameters.HANDLING_UNIT_TYPE_PALLET &&
-                    handlingUnitOutboundInfos.handlingUnitOutbounds?.results[0]?.carrierShippingMode
-                        ?.toBePalletized == true
+                    // Check HU carrier vs load carrier
+                    box.carrierShippingMode?.carrier?.id !== load?.carrierId
                 ) {
-                    showError(t('messages:wait-support'));
-                    setResetForm(true);
-                    setScannedInfo(undefined);
+                    reject('messages:incorrect-hu-carrier');
                 } else {
-                    if (
-                        // If Support/Box is a children
-                        handlingUnitOutboundInfos.handlingUnitOutbounds?.results[0].handlingUnit
-                            ?.parentHandlingUnitId != null
-                    ) {
-                        showError(t('messages:support-box-children'));
-                        setResetForm(true);
-                        setScannedInfo(undefined);
-                    } else {
-                        if (
-                            // if Support/Box loaded
-                            handlingUnitOutboundInfos.handlingUnitOutbounds?.results[0].status ==
-                                configs.HANDLING_UNIT_OUTBOUND_STATUS_LOADED &&
-                            handlingUnitOutboundInfos.handlingUnitOutbounds?.results[0].loadId ==
-                                storedObject.step10.data.load.id
-                        ) {
-                            // Unload Support/Box
-                            const box = handlingUnitOutboundInfos.handlingUnitOutbounds?.results[0];
-                            const load = storedObject.step10.data.load;
-
-                            const onFinish = async () => {
-                                const res = await fetch(
-                                    `/api/preparation-management/validateUnload/`,
-                                    {
-                                        method: 'POST',
-                                        headers: {
-                                            'Content-Type': 'application/json'
-                                        },
-                                        body: JSON.stringify({
-                                            box,
-                                            load
-                                        })
-                                    }
-                                );
-
-                                const { response } = res.ok
-                                    ? await res.json()
-                                    : { response: undefined };
-                                if (res.ok && response?.updatedLoad) {
-                                    showSuccess(t('messages:unload-success'));
-                                    dispatch({
-                                        type: 'UPDATE_BY_STEP',
-                                        processName,
-                                        stepName: 'step10',
-                                        object: {
-                                            ...storedObject.step10,
-                                            data: {
-                                                ...storedObject.step10.data,
-                                                load: {
-                                                    ...storedObject.step10.data.load,
-                                                    numberHuLoaded:
-                                                        response.updatedLoad.numberHuLoaded,
-                                                    weight: response.updatedLoad.weight,
-                                                    status: response.updatedLoad.status
-                                                }
-                                            }
-                                        }
-                                    });
-                                    setResetForm(true);
-                                    setScannedInfo(null);
-                                } else {
-                                    showError(t('messages:load-failed'));
-                                }
-                            };
-                            const onBack = () => {
-                                setResetForm(true);
-                                setScannedInfo(null);
-                            };
-                            Modal.confirm({
-                                title: (
-                                    <span style={{ fontSize: '14px' }}>
-                                        {t('messages:message-unload', {
-                                            name: box.name
-                                        })}
-                                    </span>
-                                ),
-                                onOk: () => {
-                                    onFinish();
-                                },
-                                onCancel: () => {
-                                    onBack();
-                                },
-                                okText: t('messages:confirm'),
-                                cancelText: t('messages:cancel'),
-                                bodyStyle: { fontSize: '2px' }
-                            });
-                        } else {
-                            if (
-                                // If Support/Box is to be loaded
-                                handlingUnitOutboundInfos.handlingUnitOutbounds?.results[0]
-                                    .status ==
-                                configs.HANDLING_UNIT_CONTENT_OUTBOUND_STATUS_TO_BE_LOADED //1400
-                            ) {
-                                // Check HU carrier vs load carrier
-                                if (
-                                    handlingUnitOutboundInfos.handlingUnitOutbounds.results[0]
-                                        .carrierShippingMode.carrier.id !==
-                                    storedObject.step10.data.load.carrierId
-                                ) {
-                                    showError(t('messages:incorrect-hu-carrier'));
-                                    setResetForm(true);
-                                    setScannedInfo(undefined);
-                                } else {
-                                    // Save handling unit outbound and move to the final check step
-                                    const data: { [label: string]: any } = {};
-                                    data['handlingUnitOutbound'] =
-                                        handlingUnitOutboundInfos?.handlingUnitOutbounds?.results[0];
-                                    const nextStep = 30;
-                                    dispatch({
-                                        type: 'UPDATE_BY_STEP',
-                                        processName,
-                                        stepName: `step${stepNumber}`,
-                                        object: {
-                                            ...storedObject[`step${stepNumber}`],
-                                            data,
-                                            nextStep
-                                        },
-                                        customFields: [{ key: 'currentStep', value: stepNumber }]
-                                    });
-                                }
-                            } else {
-                                if (
-                                    // Support/Box status is < 1400 (to be loaded)
-                                    handlingUnitOutboundInfos.handlingUnitOutbounds?.results[0]
-                                        .status <
-                                    configs.HANDLING_UNIT_CONTENT_OUTBOUND_STATUS_TO_BE_LOADED //1400
-                                ) {
-                                    showError(t('messages:box-not-ready'));
-                                } else {
-                                    // Support/Box status is > 1400 (to be loaded)
-                                    showError(t('messages:box-dispatched'));
-                                }
-                                setResetForm(true);
-                                setScannedInfo(undefined);
-                            }
-                        }
-                    }
+                    // Save handling unit outbound and move to the final check step
+                    const data: { [label: string]: any } = {};
+                    data['handlingUnitOutbound'] = box;
+                    const nextStep = 30;
+                    dispatch({
+                        type: 'UPDATE_BY_STEP',
+                        processName,
+                        stepName: `step${stepNumber}`,
+                        object: {
+                            ...storedObject[`step${stepNumber}`],
+                            data,
+                            nextStep
+                        },
+                        customFields: [{ key: 'currentStep', value: stepNumber }]
+                    });
                 }
+            } else if (
+                // Support/Box status is < to be loaded
+                box.status < huoStatus.toBeLoaded
+            ) {
+                reject('messages:box-not-ready');
             } else {
-                showError(t('messages:no-support'));
-                setResetForm(true);
-                setScannedInfo(undefined);
+                // Support/Box status is > to be loaded (loaded elsewhere, dispatched, ...)
+                reject('messages:box-dispatched');
             }
         }
     }, [handlingUnitOutboundInfos]);

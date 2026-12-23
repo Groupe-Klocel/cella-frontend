@@ -34,12 +34,15 @@ export interface ISelectStockOwnerProps {
     trigger: { [label: string]: any };
     buttons: { [label: string]: any };
     defaultValue?: any;
+    // Stock owner id proposed in the select, unlike defaultValue which is validated without asking
+    initialValue?: string;
 }
 
 export const SelectStockOwnerForm = ({
     process,
     stepNumber,
     defaultValue,
+    initialValue,
     trigger: { triggerRender, setTriggerRender },
     buttons
 }: ISelectStockOwnerProps) => {
@@ -156,6 +159,7 @@ export const SelectStockOwnerForm = ({
                     label={t('common:stock-owner')}
                     name="stockOwner"
                     rules={[{ required: true, message: t('messages:error-message-empty-input') }]}
+                    initialValue={initialValue}
                 >
                     <Select
                         style={{ height: '20px', marginBottom: '5px' }}

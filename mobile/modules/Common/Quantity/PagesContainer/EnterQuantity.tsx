@@ -32,6 +32,8 @@ export interface IEnterQuantityProps {
     availableQuantity?: number;
     checkComponent: any;
     isCommentDisplayed?: boolean;
+    // Refuse a quantity below 1 or with decimals instead of rounding it up to 1 (cycle count)
+    isWholeQuantityRequired?: boolean;
 }
 
 export const EnterQuantity = ({
@@ -43,7 +45,8 @@ export const EnterQuantity = ({
     buttons,
     availableQuantity,
     checkComponent,
-    isCommentDisplayed
+    isCommentDisplayed,
+    isWholeQuantityRequired
 }: IEnterQuantityProps) => {
     const { t } = useTranslation('common');
     const storage = LsIsSecured();
@@ -147,6 +150,22 @@ export const EnterQuantity = ({
             message: t('messages:erroneous-quantity')
         });
     }
+    if (isWholeQuantityRequired) {
+        rules.push({
+            validator: (_: any, value: any) => {
+                if (value === undefined || value === null || value === '') {
+                    return Promise.resolve();
+                }
+                if (Number(value) < 1) {
+                    return Promise.reject(new Error(t('messages:quantity-below-one')));
+                }
+                if (!Number.isInteger(Number(value))) {
+                    return Promise.reject(new Error(t('messages:quantity-not-whole')));
+                }
+                return Promise.resolve();
+            }
+        });
+    }
 
     return (
         <>
@@ -158,7 +177,8 @@ export const EnterQuantity = ({
                 buttons={{ ...buttons }}
                 setEnteredInfo={setEnteredInfo}
                 rules={rules}
-                min={1}
+                // without min, a value below 1 is refused by the rules instead of being set to 1
+                min={isWholeQuantityRequired ? undefined : 1}
                 initialValue={1}
                 isSelected={true}
                 isCommentDisplayed={isCommentDisplayed}

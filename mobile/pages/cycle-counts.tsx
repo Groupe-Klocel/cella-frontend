@@ -79,7 +79,9 @@ const CycleCounts: PageComponent = () => {
     // step70 -> Review features
     // step80 -> Enter quantity
     // step90 -> Count CCMovement
-    const storedObject = JSON.parse(storage.get(processName) || '{}');
+    // The stored state is shared by every tab of the terminal: the header follows it as it is
+    const storedState: string = storage.get(processName) || '{}';
+    const storedObject = JSON.parse(storedState);
 
     console.log('cycleCounts', storedObject);
 
@@ -101,7 +103,7 @@ const CycleCounts: PageComponent = () => {
             const currentCycleCountLine = storedObject['step10']?.data?.currentCycleCountLine;
             object[t('common:location')] = currentCycleCountLine.locationNameStr;
             currentCycleCountLine.handlingUnitNameStr
-                ? (object[t('common:handling-unit')] = currentCycleCountLine.handlingUnitNameSt)
+                ? (object[t('common:handling-unit')] = currentCycleCountLine.handlingUnitNameStr)
                 : undefined;
             currentCycleCountLine.articleNameStr
                 ? (object[t('common:article')] = currentCycleCountLine.articleNameStr)
@@ -122,6 +124,9 @@ const CycleCounts: PageComponent = () => {
             object[t('common:article')] = serialNumber
                 ? '1 x ' + article.name + ' / ' + serialNumber
                 : article.name;
+            if (article?.genericArticleComment) {
+                object[t('common:supplier-article-code')] = article.genericArticleComment;
+            }
         }
         if (storedObject['step40']?.data?.currentCCMovement) {
             const currentCCMovement = storedObject['step40']?.data?.currentCCMovement;
@@ -163,7 +168,7 @@ const CycleCounts: PageComponent = () => {
             }
         }
         setOriginDisplay(object);
-    }, [triggerRender, isAutoValidateLoading]);
+    }, [triggerRender, isAutoValidateLoading, storedState]);
 
     useEffect(() => {
         headerContent ? setDisplayed(originDisplay) : setDisplayed(originDisplay);
@@ -320,6 +325,10 @@ const CycleCounts: PageComponent = () => {
                     defaultValue={
                         storedObject['step40']?.data.handlingUnitContent?.stockOwner ?? undefined
                     }
+                    // content created by the cycle count on a previous pass: its stock owner is proposed again
+                    initialValue={
+                        storedObject['step40']?.data.currentCCMovement?.stockOwnerId ?? undefined
+                    }
                 ></SelectStockOwnerForm>
             ) : (
                 <></>
@@ -354,6 +363,10 @@ const CycleCounts: PageComponent = () => {
                               }
                             : undefined
                     }
+                    // content created by the cycle count on a previous pass: its stock status is proposed again
+                    initialValue={
+                        storedObject['step40']?.data.currentCCMovement?.contentStatus ?? undefined
+                    }
                 ></SelectStockStatusForm>
             ) : (
                 <></>
@@ -364,12 +377,11 @@ const CycleCounts: PageComponent = () => {
                     stepNumber={65}
                     trigger={{ triggerRender, setTriggerRender }}
                     buttons={{ submitButton: true, backButton: true }}
+                    // Only a serial number needs its feature code: the features of the article's feature type
+                    // are entered at the next step (ticket 37013)
                     defaultValue={
                         storedObject['step40']?.data?.resType !== 'serialNumber'
-                            ? storedObject['step40']?.data.handlingUnitContent == 'isHucToCreate' &&
-                              storedObject['step40']?.data.article?.featureType
-                                ? undefined
-                                : 'N/A'
+                            ? 'N/A'
                             : (storedObject['step40']?.data.feature?.featureCode ?? undefined)
                     }
                 ></SelectFeatureCodeForm>
@@ -402,6 +414,7 @@ const CycleCounts: PageComponent = () => {
                     }}
                     checkComponent={(data: any) => <QuantityChecks dataToCheck={data} />}
                     defaultValue={storedObject['step40']?.data?.defaultQuantity ?? undefined}
+                    isWholeQuantityRequired={true}
                 ></EnterQuantity>
             ) : (
                 <></>
