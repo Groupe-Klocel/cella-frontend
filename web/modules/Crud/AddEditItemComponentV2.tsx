@@ -46,7 +46,9 @@ import {
     setUTCDateTime,
     extractComparisonValues,
     useUpdate,
-    checkUndefinedValues
+    checkUndefinedValues,
+    getBreadcrumbPreviousPageHref,
+    dropBreadcrumbPage
 } from '@helpers';
 import { ModeEnum } from 'generated/graphql';
 import { useTranslationWithFallback as useTranslation } from '@helpers';
@@ -79,9 +81,13 @@ const StyledPageContent = styled(Layout.Content)`
 export interface IAddItemFormProps {
     headerComponent: any;
     dataModel: ModelType;
+    // where to go once the record is saved; `:id` stands for the id of the saved record
     routeAfterSuccess: string;
     initialProps?: any;
     extraData?: any;
+    // where "Cancel" leads when nothing precedes the form in the breadcrumb trail (URL typed in
+    // the address bar) — otherwise the form goes back to the page the user came from, like the
+    // header's back arrow. `:id` stands for the id of the record being edited.
     routeOnCancel?: string;
     stringCodeScopes?: Array<string>;
     extraRules?: Array<any>;
@@ -476,6 +482,8 @@ const AddEditItemComponentInner: FC<IAddItemFormProps> = (props: IAddItemFormPro
         }
 
         if (result.success) {
+            // the form is left for good: its breadcrumb item must not stand for the record's page
+            dropBreadcrumbPage(router.asPath);
             router.push(props.routeAfterSuccess.replace(':id', result.data[endpoint]?.id));
             showSuccess(successMessage);
         } else {
@@ -541,12 +549,33 @@ const AddEditItemComponentInner: FC<IAddItemFormProps> = (props: IAddItemFormPro
         }
     };
 
+    // "Cancel" leaves the form the way the header's back arrow does: back to the page the user
+    // actually came from (the list, or the record's detail page when the form was opened from it
+    // — `helpers/utils/breadcrumbTrail.ts`), the page's own `routeOnCancel` when nothing precedes
+    // the form in the trail, the browser history when the page declares none.
+    const getCancelHref = (): string | null => {
+        const previousPage = getBreadcrumbPreviousPageHref(router.asPath);
+        if (previousPage) {
+            return previousPage;
+        }
+        if (!props.routeOnCancel) {
+            return null;
+        }
+        return props.id ? props.routeOnCancel.replace(':id', props.id) : props.routeOnCancel;
+    };
+
     const onCancel = () => {
         setUnsavedChanges(false);
         Modal.confirm({
             title: t('messages:confirm-leaving-page'),
             onOk: () => {
-                props.routeOnCancel ? router.push(props.routeOnCancel) : router.back();
+                const href = getCancelHref();
+                dropBreadcrumbPage(router.asPath);
+                if (href) {
+                    router.push(href);
+                } else {
+                    router.back();
+                }
             },
             okText: t('common:bool-yes'),
             cancelText: t('common:bool-no')

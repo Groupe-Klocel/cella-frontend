@@ -20,6 +20,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 import { showError, showSuccess } from '@helpers';
 import { buildRoundSelectionSlice } from 'helpers/utils/pickValidationGuard';
+import { completeRoundFromSnapshot } from 'helpers/utils/roundSnapshot';
 
 /**
  * What the operator walks through with "next" is a location/article couple, not a location:
@@ -127,11 +128,14 @@ export const handlePickProcessResult = ({
     console.log(processResult.executeFunction.output.output, 'output');
 
     const newStoredObject: any = {};
-    const {
-        updatedRound,
-        isRoundClosed,
-        equipmentHu: resultEquipmentHu
-    } = processResult.executeFunction.output.output;
+    const { isRoundClosed, equipmentHu: resultEquipmentHu } =
+        processResult.executeFunction.output.output;
+    // Redmine #37894 — a function selects what it needs, not what the header displays: complete
+    // its round with the reference data (articles, locations) the round in memory already holds.
+    const updatedRound = completeRoundFromSnapshot(
+        processResult.executeFunction.output.output.updatedRound,
+        storedObject.step10?.data?.round
+    );
 
     if (isRoundClosed) {
         // Handle round closure (pick validation completed)

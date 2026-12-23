@@ -18,7 +18,7 @@ You should have received a copy of the GNU General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 **/
 import { useEffect, useState } from 'react';
-import { LsIsSecured } from '@helpers';
+import { LsIsSecured, getLanguageCode } from '@helpers';
 import { Form, Space, Typography } from 'antd';
 import { useTranslationWithFallback as useTranslation } from '@helpers';
 import styled from 'styled-components';
@@ -32,6 +32,10 @@ import {
     RadioButtons
 } from '@components';
 import dayjs from 'dayjs';
+import 'dayjs/locale/fr';
+import 'dayjs/locale/es';
+import fr_FR from 'antd/lib/date-picker/locale/fr_FR';
+import en_US from 'antd/lib/date-picker/locale/en_US';
 import { useRouter } from 'next/router';
 
 export interface IReviewFeaturesProps {
@@ -62,7 +66,9 @@ export const ReviewFeatures = ({
     const [isEditable, setIsEditable] = useState(false);
     const isHuToCreate: boolean = storedObject.step30?.data?.isHuToCreate;
     const router = useRouter();
-    const locale = router.locale;
+    // router.locale is a full locale (fr-FR): the date format and the calendar use its language
+    const filteredLanguage = getLanguageCode(router);
+    dayjs.locale(filteredLanguage);
 
     const hasEmptyValues = expectedFeatures
         ? expectedFeatures.some(
@@ -103,8 +109,11 @@ export const ReviewFeatures = ({
 
     useEffect(() => {
         const initialValues = expectedFeatures?.reduce((acc: any, feature: any) => {
+            // An empty date stays empty: dayjs(undefined) would be today, a date nobody entered
             acc[feature.featureCode.name] = feature?.featureCode.dateType
-                ? dayjs(feature.value)
+                ? feature.value
+                    ? dayjs(feature.value)
+                    : undefined
                 : feature.value;
             return acc;
         }, {});
@@ -266,7 +275,8 @@ export const ReviewFeatures = ({
                             ]}
                         >
                             <StyledFeaturesDatePicker
-                                format={locale === 'fr' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'}
+                                format={filteredLanguage === 'fr' ? 'DD/MM/YYYY' : 'MM/DD/YYYY'}
+                                locale={filteredLanguage === 'fr' ? fr_FR : en_US}
                                 picker="date"
                                 disabled={!isEditable}
                             />

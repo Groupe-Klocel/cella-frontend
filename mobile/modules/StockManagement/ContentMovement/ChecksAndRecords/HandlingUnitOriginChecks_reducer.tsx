@@ -124,7 +124,14 @@ export const HandlingUnitOriginChecks_reducer = ({
                         ...storedObject[`step${stepNumber}`],
                         data
                     },
-                    customFields: [{ key: 'currentStep', value: stepNumber }]
+                    // An enforced HU (location without HU management) is an automatic step the
+                    // user never sees: keep currentStep at its previous value (like a single
+                    // location in SelectLocationByLevel), so that the next step records the last
+                    // step really displayed as its previousStep. Otherwise "Back" from the
+                    // article step targets this step, which re-runs itself and lands back there.
+                    customFields: isEnforcedValue
+                        ? undefined
+                        : [{ key: 'currentStep', value: stepNumber }]
                 });
             } else {
                 const message = isEnforcedValue

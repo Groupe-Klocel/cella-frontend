@@ -190,7 +190,16 @@ export const AddLocationForm = () => {
                 response.executeFunction.status === 'OK' &&
                 response.executeFunction.output.status === 'KO'
             ) {
-                showError(t(`errors:${response.executeFunction.output.output.code}`));
+                // variables fill the {{...}} of the message (e.g. the value outside the location mask);
+                // field is the internal key (aisle, column, level, position): shown with its label
+                const output = response.executeFunction.output.output;
+                const field = output.variables?.field;
+                showError(
+                    t(
+                        `errors:${output.code}`,
+                        field ? { ...output.variables, field: t(`d:${field}`) } : output.variables
+                    )
+                );
                 console.log('Backend_message', response.executeFunction.output.output);
             } else {
                 showSuccess(t('messages:success-created'));

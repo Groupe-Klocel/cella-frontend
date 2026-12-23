@@ -112,6 +112,14 @@ export const ScanBoxToConsolidate = ({
                                 statusText
                                 pickedQuantity
                                 quantityToBePicked
+                                articleLuId
+                                articleLuQuantity
+                                articleLu {
+                                    id
+                                    name
+                                    quantity
+                                    baseUnitWeight
+                                }
                                 handlingUnitContentId
                                 handlingUnitContent {
                                     id

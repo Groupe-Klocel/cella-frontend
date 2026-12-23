@@ -89,7 +89,7 @@ const EditLoadsPage: PageComponent = (props) => {
                     )
                 }
                 routeAfterSuccess={`/loads/:id`}
-                routeOnCancel={`/loads/:id`}
+                routeOnCancel={`/loads/${id}`}
             />
         </>
     );

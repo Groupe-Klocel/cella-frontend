@@ -194,7 +194,7 @@ export const AutoValidateCycleCountMovementForm = ({
             `;
 
             const variables = {
-                functionName: 'K_RF_cycleCount_validate',
+                functionName: 'RF_cycle_count_validate',
                 event: {
                     input
                 }
@@ -211,7 +211,12 @@ export const AutoValidateCycleCountMovementForm = ({
                     response.executeFunction.status === 'OK' &&
                     response.executeFunction.output.status === 'KO'
                 ) {
-                    showError(t(`errors:${response.executeFunction.output.output.code}`));
+                    showError(
+                        t(
+                            `errors:${response.executeFunction.output.output.code}`,
+                            response.executeFunction.output.output.variables
+                        )
+                    );
                     console.log('Backend_message', response.executeFunction.output.output);
                     onBack();
                     setIsAutoValidateLoading(false);

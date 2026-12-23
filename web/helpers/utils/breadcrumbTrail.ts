@@ -378,16 +378,10 @@ export const previewBreadcrumbTrail = (
 ): BreadcrumbTrailItem[] =>
     computeBreadcrumbTrail({ trail: getBreadcrumbTrail(), pendingReset }, routes, asPath).trail;
 
-/**
- * Where the header's back arrow leads from the page at `asPath`: the closest item before the
- * page's own items that stands for a page — the URL that was actually visited when there is one
- * (the delivery line an article was opened from, the carrier a shipping mode belongs to), the
- * static list page otherwise. `null` when nothing precedes the page in the trail (first page of
- * the session, URL typed in the address bar): the page's own back route then applies.
- */
-export const getBreadcrumbBackHref = (routes: BreadcrumbType[], asPath: string): string | null => {
-    const trail = previewBreadcrumbTrail(routes, asPath);
-    const pathname = toBreadcrumbPathname(asPath);
+// The closest item before the page's own items (`pathname`) that stands for a page: the URL that
+// was actually visited when there is one, the static list page otherwise; `null` when nothing
+// precedes the page in the trail.
+const previousPageHref = (trail: BreadcrumbTrailItem[], pathname: string): string | null => {
     let end = trail.length;
     while (end > 0 && trail[end - 1].contributor === pathname) {
         end -= 1;
@@ -400,6 +394,26 @@ export const getBreadcrumbBackHref = (routes: BreadcrumbType[], asPath: string):
     }
     return null;
 };
+
+/**
+ * Where the header's back arrow leads from the page at `asPath`: the closest item before the
+ * page's own items that stands for a page — the URL that was actually visited when there is one
+ * (the delivery line an article was opened from, the carrier a shipping mode belongs to), the
+ * static list page otherwise. `null` when nothing precedes the page in the trail (first page of
+ * the session, URL typed in the address bar): the page's own back route then applies.
+ */
+export const getBreadcrumbBackHref = (routes: BreadcrumbType[], asPath: string): string | null =>
+    previousPageHref(previewBreadcrumbTrail(routes, asPath), toBreadcrumbPathname(asPath));
+
+/**
+ * The same destination as `getBreadcrumbBackHref`, read from the trail as the page at `asPath`
+ * registered it — for a component that leaves the page without knowing its routes (the Cancel
+ * button of the generic add/edit form, rendered next to the page's `HeaderContent`): the page the
+ * user actually came from (the list, the record's detail page when the form was opened from it),
+ * `null` when nothing precedes the page in the trail (URL typed in the address bar).
+ */
+export const getBreadcrumbPreviousPageHref = (asPath: string): string | null =>
+    previousPageHref(getBreadcrumbTrail(), toBreadcrumbPathname(asPath));
 
 /** Register the routes of the page at `asPath` and return the trail to display. */
 export const registerBreadcrumbPage = (
@@ -416,6 +430,27 @@ export const registerBreadcrumbPage = (
     );
     commit(next);
     return next.trail;
+};
+
+/**
+ * Forget what the page at `asPath` contributed to the trail, and whatever follows it. For a
+ * transient page left for good — the add/edit form once its record is saved or the form cancelled
+ * —, so that the destination registers as a page of its own: a record's detail page displayed
+ * right after a form whose last item it shares (same record name) would otherwise inherit the
+ * form's item and keep standing for the form — its back arrow, and the Cancel of the next form,
+ * would lead back to it. Rule 1 of the merge still applies to the destination, so a page already
+ * in the trail is simply truncated to, as before.
+ */
+export const dropBreadcrumbPage = (asPath: string): void => {
+    if (!isBrowser()) {
+        return;
+    }
+    const pathname = toBreadcrumbPathname(asPath);
+    const trail = getBreadcrumbTrail();
+    const index = trail.findIndex((item) => item.contributor === pathname);
+    if (index !== -1) {
+        commit({ trail: trail.slice(0, index), pendingReset });
+    }
 };
 
 /**

@@ -37,7 +37,6 @@ import { useRouter } from 'next/router';
 import { FC, useState } from 'react';
 import { useAppState } from 'context/AppContext';
 import configs from '../../../common/configs.json';
-import parameters from '../../../common/parameters.json';
 
 type PageComponent = FC & { layout: typeof MainLayout };
 
@@ -119,7 +118,10 @@ const ShippingUnitsPage: PageComponent = () => {
         <>
             <AppHead title={headerData.title} />
             <ListComponent
-                searchCriteria={{ handlingUnit_Type: parameters.HANDLING_UNIT_TYPE_PALLET }}
+                // A shipping unit is a handling unit outbound with no delivery of its own (a
+                // pick & pack parent, a sorter equipment, a shipping pallet) — not a handling
+                // unit typed pallet, see ticket #37935 and `pages/boxes/index.tsx`.
+                searchCriteria={{ deliveryId: '**null**' }}
                 headerData={headerData}
                 dataModel={model}
                 actionButtons={actionButtons}

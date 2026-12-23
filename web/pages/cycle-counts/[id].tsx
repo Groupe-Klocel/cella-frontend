@@ -22,7 +22,7 @@ import { HeaderData, ItemDetailComponent } from 'modules/Crud/ItemDetailComponen
 import { useRouter } from 'next/router';
 import { FC, useState } from 'react';
 import MainLayout from '../../components/layouts/MainLayout';
-import { META_DEFAULTS, getModesFromPermissions, showError, showSuccess } from '@helpers';
+import { findCodeByScopeAndValue, getModesFromPermissions } from '@helpers';
 import { CycleCountModelV2 as model } from '@helpers';
 import { CycleCountDetailsExtra } from 'modules/CycleCounts/Elements/CycleCountDetailsExtra';
 import { cycleCountsRoutes as itemRoutes } from 'modules/CycleCounts/Static/cycleCountsRoutes';
@@ -30,19 +30,25 @@ import { useAppState } from 'context/AppContext';
 import { useTranslationWithFallback as useTranslation } from '@helpers';
 import { ModeEnum } from 'generated/graphql';
 import { Button, Modal, Space } from 'antd';
-import configs from '../../../common/configs.json';
 
 type PageComponent = FC & { layout: typeof MainLayout };
 
 const CycleCountPage: PageComponent = () => {
     const router = useRouter();
-    const { permissions } = useAppState();
+    const { permissions, configs } = useAppState();
     const { t } = useTranslation();
     const [data, setData] = useState<any>();
     const modes = getModesFromPermissions(permissions, model.tableName);
     const { id } = router.query;
     const [idToDelete, setIdToDelete] = useState<string | undefined>();
     const [idToDisable, setIdToDisable] = useState<string | undefined>();
+
+    // A cycle count can be deleted until it is calculated, and cancelled until it is validated
+    // (a validated pass included): from VALIDATED on the stock has been adjusted.
+    const cycleCountStatus = (value: string) =>
+        Number(findCodeByScopeAndValue(configs, 'cycle_count_status', value));
+    const cycleCountStatusCalculated = cycleCountStatus('Calculated');
+    const cycleCountStatusValidated = cycleCountStatus('Validated');
 
     // #region to customize information if needed
     const breadCrumb = [
@@ -80,45 +86,6 @@ const CycleCountPage: PageComponent = () => {
         };
     };
 
-    // START
-    const startCycleCount = (cycleCountId: string, status: Number) => {
-        Modal.confirm({
-            title: t('messages:start-confirm'),
-            onOk: async () => {
-                const cycleCounts: Array<any> = [];
-                cycleCounts.push({ id: cycleCountId, status: status });
-
-                const res = await fetch(`/api/cycle-count/start`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        cycleCounts: cycleCounts
-                    })
-                });
-
-                const response = await res.json();
-
-                if (res.ok) {
-                    // start success
-                    showSuccess(t('messages:success-start'));
-                    router.reload();
-                } else {
-                    if (response.error.is_error) {
-                        // specific error
-                        showError(t(`errors:${response.error.code}`));
-                    } else {
-                        // generic error
-                        showError(t('messages:error-start'));
-                    }
-                }
-            },
-            okText: t('messages:confirm'),
-            cancelText: t('messages:cancel')
-        });
-    };
-
     const headerData: HeaderData = {
         title: pageTitle,
         routes: breadCrumb,
@@ -128,18 +95,7 @@ const CycleCountPage: PageComponent = () => {
                 {modes.length > 0 &&
                 modes.includes(ModeEnum.Delete) &&
                 model.isDeletable &&
-                data?.status == configs.CYCLE_COUNT_STATUS_CREATED &&
-                data?.model == configs.CYCLE_COUNT_MODEL_RECOMMENDED ? (
-                    <Button onClick={() => startCycleCount(data?.id as string, data?.status)}>
-                        {t('actions:start')}
-                    </Button>
-                ) : (
-                    <></>
-                )}
-                {modes.length > 0 &&
-                modes.includes(ModeEnum.Delete) &&
-                model.isDeletable &&
-                data?.status <= configs.CYCLE_COUNT_STATUS_CALCULATED ? (
+                data?.status <= cycleCountStatusCalculated ? (
                     <Button onClick={() => confirmAction(id as string, setIdToDelete, 'delete')()}>
                         {t('actions:delete')}
                     </Button>
@@ -149,7 +105,7 @@ const CycleCountPage: PageComponent = () => {
                 {modes.length > 0 &&
                 modes.includes(ModeEnum.Delete) &&
                 model.isSoftDeletable &&
-                data?.status < configs.CYCLE_COUNT_STATUS_CLOSED ? (
+                data?.status < cycleCountStatusValidated ? (
                     <Button
                         onClick={() => confirmAction(id as string, setIdToDisable, 'disable')()}
                         type="primary"

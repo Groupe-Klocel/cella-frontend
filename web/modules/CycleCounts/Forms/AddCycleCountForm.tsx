@@ -112,15 +112,22 @@ export const AddCycleCountForm = (props: ISingleItemProps) => {
             'cycle_count_model',
             'Normal'
         );
+        const createdCycleCountStatusCode = findCodeByScopeAndValue(
+            configs,
+            'cycle_count_status',
+            'Created'
+        );
         const cycleCountTypes = findAllByScope(configs, 'cycle_count_type');
 
         return {
             normalCycleCountModeCode,
+            createdCycleCountStatusCode,
             cycleCountTypes
         };
     }, [configs, parameters, language]);
 
     const normalCycleCountModel = parseInt(configsParamsCodes?.normalCycleCountModeCode);
+    const createdCycleCountStatus = parseInt(configsParamsCodes?.createdCycleCountStatusCode);
     const cycleCountTypes = configsParamsCodes?.cycleCountTypes;
 
     //To render Simple In progress stock owners list
@@ -470,7 +477,16 @@ export const AddCycleCountForm = (props: ISingleItemProps) => {
                 cc_result.executeFunction.status === 'OK' &&
                 cc_result.executeFunction.output.status === 'KO'
             ) {
-                showError(t(`errors:${cc_result.executeFunction.output.output.code}`));
+                // variables fill the {{...}} of the message (e.g. the value outside the location mask);
+                // field is the internal key (aisle, column, level, position): shown with its label
+                const output = cc_result.executeFunction.output.output;
+                const field = output.variables?.field;
+                showError(
+                    t(
+                        `errors:${output.code}`,
+                        field ? { ...output.variables, field: t(`d:${field}`) } : output.variables
+                    )
+                );
                 console.log('Backend_message', cc_result.executeFunction.output.output);
             } else {
                 showSuccess(t('messages:success-cycle-count-creation'));
@@ -492,12 +508,15 @@ export const AddCycleCountForm = (props: ISingleItemProps) => {
                 const formData = form.getFieldsValue(true);
                 //tmp_formData is to avoid form infos reset when submit fails
                 const tmp_formData = { ...formData };
-                tmp_formData['status'] = configs.CYCLE_COUNT_STATUS_CREATED;
+                tmp_formData['status'] = createdCycleCountStatus;
                 tmp_formData['model'] = normalCycleCountModel;
+                // The form keeps the values of the groups hidden by a change of type:
+                // each hidden group is removed from what is sent
                 if (!articleDisplayGroup) {
                     delete tmp_formData['stockOwnerId'];
                     delete tmp_formData['articleId'];
-                } else if (!locationDisplayGroup) {
+                }
+                if (!locationDisplayGroup) {
                     delete tmp_formData['blockId'];
                     delete tmp_formData['originalAisle'];
                     delete tmp_formData['originalColumn'];
@@ -507,12 +526,15 @@ export const AddCycleCountForm = (props: ISingleItemProps) => {
                     delete tmp_formData['finalColumn'];
                     delete tmp_formData['finalLevel'];
                     delete tmp_formData['finalPosition'];
-                } else if (!emptyLocationDisplayGroup) {
+                }
+                if (!emptyLocationDisplayGroup) {
                     delete tmp_formData['emptyLocation'];
-                } else if (!stockMiniDisplayGroup) {
+                }
+                if (!stockMiniDisplayGroup) {
                     delete tmp_formData['thresholdQuantity'];
-                } else if (!nbDaysDisplayGroup) {
-                    delete tmp_formData['nbDays'];
+                }
+                if (!nbDaysDisplayGroup) {
+                    delete tmp_formData['numberOfDays'];
                 }
 
                 delete tmp_formData['articleName'];

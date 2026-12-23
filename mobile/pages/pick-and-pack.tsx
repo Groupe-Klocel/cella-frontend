@@ -67,6 +67,7 @@ import {
     getExpectedArticle,
     getExpectedArticleId
 } from 'modules/Preparation/PickAndPack/Elements/expectedArticle';
+import { completeRoundFromSnapshot } from 'helpers/utils/roundSnapshot';
 
 type PageComponent = FC & { layout: typeof MainLayout };
 
@@ -609,7 +610,13 @@ const PickAndPack: PageComponent = () => {
                 } else {
                     newStoredObject.ignoreHUContentIds = [];
                 }
-                const { updatedRound } = closeHUOsResult.executeFunction.output.output;
+                // Redmine #37894 — the function returns the lines without the round line's article
+                // and with an advised content article reduced to its id and name, so the header
+                // lost the description and the supplier code. The round in memory completes it.
+                const updatedRound = completeRoundFromSnapshot(
+                    closeHUOsResult.executeFunction.output.output.updatedRound,
+                    storedObject['step10']?.data?.round
+                );
 
                 let remainingHUContentIds = updatedRound.roundAdvisedAddresses
                     .filter((raa: any) => {

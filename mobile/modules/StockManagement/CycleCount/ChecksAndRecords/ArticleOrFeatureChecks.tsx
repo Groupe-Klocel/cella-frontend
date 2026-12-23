@@ -19,11 +19,23 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 **/
 import { WrapperForm, ContentSpin } from '@components';
 import { useRouter } from 'next/router';
-import { showError, LsIsSecured, showSuccess, getLanguageCode } from '@helpers';
+import {
+    showError,
+    LsIsSecured,
+    showSuccess,
+    getLanguageCode,
+    findCodeByScopeAndValue
+} from '@helpers';
 import { Modal } from 'antd';
 import { useAuth } from 'context/AuthContext';
+import { useAppState } from 'context/AppContext';
 import { gql } from 'graphql-request';
-import { createCycleCountError, searchByIdInCCMs } from 'helpers/utils/crudFunctions/cycleCount';
+import {
+    isCycleCountLineStillOpen,
+    createCycleCountError,
+    searchByIdInCCMs,
+    normalizeCcmFeatures
+} from 'helpers/utils/crudFunctions/cycleCount';
 import { useTranslationWithFallback as useTranslation } from '@helpers';
 import { useEffect, useState } from 'react';
 import configs from '../../../../../common/configs.json';
@@ -37,6 +49,9 @@ export const ArticleOrFeatureChecks = ({ dataToCheck }: IArticleOrFeatureChecksP
     const storage = LsIsSecured();
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const { graphqlRequestClient } = useAuth();
+    const { configs: dbConfigs } = useAppState();
+    const cycleCountStatus = (value: string) =>
+        Number(findCodeByScopeAndValue(dbConfigs, 'cycle_count_status', value));
     const router = useRouter();
     const filteredLanguage = getLanguageCode(router);
 
@@ -170,7 +185,8 @@ export const ArticleOrFeatureChecks = ({ dataToCheck }: IArticleOrFeatureChecksP
         `;
 
         const variables = {
-            functionName: 'K_RF_scanArticleOrFeature',
+            // V2: same response as K_RF_scanArticleOrFeature, plus the article genericArticleComment
+            functionName: 'RF_scan_article_or_feature',
             event: {
                 input: { scannedItem }
             }
@@ -396,17 +412,50 @@ export const ArticleOrFeatureChecks = ({ dataToCheck }: IArticleOrFeatureChecksP
                     });
                 };
 
-                //set ExpectedFeatures depending if needed, created by new HU, not yet created but in CCMs or retrieved from existing HU
+                const scannedArticleId =
+                    fetchResult.resType === 'serialNumber'
+                        ? fetchResult.article.articleId
+                        : fetchResult.articleLuBarcodes[0].article.id;
+                const currentCCMovement =
+                    fetchResult.resType == 'serialNumber'
+                        ? searchByIdInCCMs(currentCcmsCreatedByCc, scannedInfo)
+                        : currentCCMovements.find(
+                              (item: any) =>
+                                  item.articleId === scannedArticleId &&
+                                  item.handlingUnitNameStr === choosenHu?.name // name because if from CCM, there is no id
+                          );
+
+                // A content created by the cycle count on a previous pass only exists on its movement: the features
+                // entered then are proposed again, still editable (ticket 37013)
+                const ccmFeatures = currentCCMovement?.createdByCycleCount
+                    ? normalizeCcmFeatures(currentCCMovement.features)
+                    : [];
+                const withCcmValues = (features: any) => {
+                    if (ccmFeatures.length === 0) return features;
+                    if (!Array.isArray(features)) return withCurrentMask(ccmFeatures);
+                    return features.map((feature: any) => {
+                        const stored = ccmFeatures.find(
+                            (ccmFeature: any) =>
+                                (ccmFeature.featureCode.id &&
+                                    ccmFeature.featureCode.id === feature.featureCode?.id) ||
+                                ccmFeature.featureCode.name === feature.featureCode?.name
+                        );
+                        return stored ? { ...feature, value: stored.value } : feature;
+                    });
+                };
+
+                //set ExpectedFeatures depending if needed, created by new HU, not yet created but in CCMs (the movement
+                // of this article in this HU) or retrieved from existing HU
                 const expectedFeatures = isHuToCreate
                     ? featuresForNewHUC
                     : isHuFromCCM
-                      ? withCurrentMask(currentCCMovements[0].features)
+                      ? withCcmValues(featuresForNewHUC)
                       : contents
                         ? contents.length != 0
                             ? contents?.[0]?.handlingUnitContentFeatures.filter(
                                   (feature: any) => !feature.featureCode.identifiable
                               )
-                            : featuresForNewHUC
+                            : withCcmValues(featuresForNewHUC)
                         : undefined;
 
                 //set content depending if needed, created by new HU, not yet created but in CCMs or retrieved from existing HU
@@ -430,14 +479,6 @@ export const ArticleOrFeatureChecks = ({ dataToCheck }: IArticleOrFeatureChecksP
                           expectedFeatures
                       });
 
-                const currentCCMovement =
-                    workingObject.resType == 'serialNumber'
-                        ? searchByIdInCCMs(currentCcmsCreatedByCc, scannedInfo)
-                        : currentCCMovements.find(
-                              (item: any) =>
-                                  item.articleId === workingObject.article.id &&
-                                  item.handlingUnitNameStr === choosenHu?.name // name because if from CCM, there is no id
-                          );
                 //Used as reference to check if item scanned passX+n is the same as previous passes
                 const ccmFromPreviousPass = currentCCMovements.find(
                     (item: any) =>
@@ -469,13 +510,11 @@ export const ArticleOrFeatureChecks = ({ dataToCheck }: IArticleOrFeatureChecksP
                 ) {
                     handleCycleCountError('messages:unexpected-scanned-item');
                 } else if (
-                    // contents?.length === 0 ||
+                    // No content of this article in the HU, or its features do not hold the serial number
                     fetchResult.resType === 'serialNumber' &&
-                    (contents[0].handlingUnitContentFeatures.length === 0 ||
-                        (contents[0]?.handlingUnitContentFeatures.length !== 0 &&
-                            !contents[0]?.handlingUnitContentFeatures?.some(
-                                (item: any) => item.value === scannedInfo
-                            )))
+                    !contents[0]?.handlingUnitContentFeatures?.some(
+                        (item: any) => item.value === scannedInfo
+                    )
                 ) {
                     createCycleCountError(
                         currentCycleCountId,
@@ -579,6 +618,19 @@ export const ArticleOrFeatureChecks = ({ dataToCheck }: IArticleOrFeatureChecksP
     // Location closure function (used if huManagement = false)
     async function closeLocation(cycleCountLineIds: any) {
         setIsClosureLoading(true);
+        // Another terminal may have closed the location in the meantime: back to the cycle count choice
+        const isStillOpen = await isCycleCountLineStillOpen(
+            graphqlRequestClient,
+            cycleCountLineIds[0],
+            ['Pass 1 in progress', 'Pass 2 in progress', 'Pass 3 in progress'].map(cycleCountStatus)
+        );
+        if (isStillOpen === false) {
+            showError(t('messages:location-already-closed'));
+            storage.remove(process);
+            setIsClosureLoading(false);
+            setTriggerRender(!triggerRender);
+            return;
+        }
         const query = gql`
             mutation executeFunction($functionName: String!, $event: JSON!) {
                 executeFunction(functionName: $functionName, event: $event) {
@@ -618,7 +670,9 @@ export const ArticleOrFeatureChecks = ({ dataToCheck }: IArticleOrFeatureChecksP
                 if (
                     updatedCycleCount?.status === configs.CYCLE_COUNT_STATUS_PASS_1_VALIDATED ||
                     updatedCycleCount?.status === configs.CYCLE_COUNT_STATUS_PASS_2_VALIDATED ||
-                    updatedCycleCount?.status === configs.CYCLE_COUNT_STATUS_VALIDATED
+                    updatedCycleCount?.status === configs.CYCLE_COUNT_STATUS_VALIDATED ||
+                    // closed once every line is validated (post_update-cycle_count_line)
+                    updatedCycleCount?.status === cycleCountStatus('Closed')
                 ) {
                     storage.remove(process);
                     showSuccess(t('messages:cycle-count-finished'));

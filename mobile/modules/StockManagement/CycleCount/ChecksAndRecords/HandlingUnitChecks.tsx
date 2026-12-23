@@ -19,15 +19,25 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 **/
 import { WrapperForm, ContentSpin } from '@components';
 import { useRouter } from 'next/router';
-import { showError, LsIsSecured, showSuccess, getLanguageCode } from '@helpers';
+import {
+    showError,
+    LsIsSecured,
+    showSuccess,
+    getLanguageCode,
+    findCodeByScopeAndValue
+} from '@helpers';
 import { useTranslationWithFallback as useTranslation } from '@helpers';
 import { useEffect, useRef, useState } from 'react';
 import configs from '../../../../../common/configs.json';
 import parameters from '../../../../../common/parameters.json';
-import { createCycleCountError } from 'helpers/utils/crudFunctions/cycleCount';
+import {
+    isCycleCountLineStillOpen,
+    createCycleCountError
+} from 'helpers/utils/crudFunctions/cycleCount';
 import { Modal } from 'antd';
 import { gql } from 'graphql-request';
 import { useAuth } from 'context/AuthContext';
+import { useAppState } from 'context/AppContext';
 
 export interface IHandlingUnitChecksProps {
     dataToCheck: any;
@@ -37,6 +47,9 @@ export const HandlingUnitChecks = ({ dataToCheck }: IHandlingUnitChecksProps) =>
     const { t } = useTranslation();
     const storage = LsIsSecured();
     const { graphqlRequestClient } = useAuth();
+    const { configs: dbConfigs } = useAppState();
+    const cycleCountStatus = (value: string) =>
+        Number(findCodeByScopeAndValue(dbConfigs, 'cycle_count_status', value));
     const router = useRouter();
     const filteredLanguage = getLanguageCode(router);
 
@@ -290,6 +303,19 @@ export const HandlingUnitChecks = ({ dataToCheck }: IHandlingUnitChecksProps) =>
     const [isLocationClosureLoading, setIsLocationClosureLoading] = useState(false);
     async function closeLocation(cycleCountLineIds: any) {
         setIsLocationClosureLoading(true);
+        // Another terminal may have closed the location in the meantime: back to the cycle count choice
+        const isStillOpen = await isCycleCountLineStillOpen(
+            graphqlRequestClient,
+            cycleCountLineIds[0],
+            ['Pass 1 in progress', 'Pass 2 in progress', 'Pass 3 in progress'].map(cycleCountStatus)
+        );
+        if (isStillOpen === false) {
+            showError(t('messages:location-already-closed'));
+            storage.remove(process);
+            setIsLocationClosureLoading(false);
+            setTriggerRender(!triggerRender);
+            return;
+        }
         const query = gql`
             mutation executeFunction($functionName: String!, $event: JSON!) {
                 executeFunction(functionName: $functionName, event: $event) {
@@ -329,7 +355,9 @@ export const HandlingUnitChecks = ({ dataToCheck }: IHandlingUnitChecksProps) =>
                 if (
                     updatedCycleCount?.status === configs.CYCLE_COUNT_STATUS_PASS_1_VALIDATED ||
                     updatedCycleCount?.status === configs.CYCLE_COUNT_STATUS_PASS_2_VALIDATED ||
-                    updatedCycleCount?.status === configs.CYCLE_COUNT_STATUS_VALIDATED
+                    updatedCycleCount?.status === configs.CYCLE_COUNT_STATUS_VALIDATED ||
+                    // closed once every line is validated (post_update-cycle_count_line)
+                    updatedCycleCount?.status === cycleCountStatus('Closed')
                 ) {
                     storage.remove(process);
                     showSuccess(t('messages:cycle-count-finished'));

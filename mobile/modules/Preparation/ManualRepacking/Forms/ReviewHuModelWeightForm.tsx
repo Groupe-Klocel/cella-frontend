@@ -18,7 +18,8 @@ You should have received a copy of the GNU General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 **/
 //DESCRIPTION: packaging (handling unit model) + actual weight of a box being repacked, prefilled
-// with its theoretical weight (recomputed over every absorbed box for a consolidation)
+// with its theoretical weight computed with the packaging selected (over every absorbed box for a
+// consolidation)
 
 import { WrapperForm, StyledForm, StyledFormItem } from '@components';
 import { useRouter } from 'next/router';
@@ -43,6 +44,22 @@ export interface IReviewHuModelWeightProps {
     // Consolidation: boxes whose content is absorbed by currentHuo, to be weighed with it
     consolidatedHuos?: Array<any>;
 }
+
+// Weight of a box line, computed as the cubing (custom_cubing / create_boxes) and
+// RF_manualRepacking (content_weight) do: number of LUs (picked quantity / LU quantity) × LU
+// weight. The LU quantity is the one the cubing recorded on the line (articleLuQuantity), the
+// current one of the LU when the line has none. The article base unit weight is only used for a
+// line without LU, or whose LU has no quantity or no weight (ticket 38035: it was used for every
+// line).
+const contentWeight = (huco: any): number => {
+    const pickedQuantity = huco?.pickedQuantity ?? 0;
+    const articleLu = huco?.articleLu;
+    const luQuantity = huco?.articleLuQuantity || articleLu?.quantity;
+    if (articleLu && luQuantity && articleLu.baseUnitWeight != null) {
+        return (pickedQuantity / luQuantity) * articleLu.baseUnitWeight;
+    }
+    return pickedQuantity * (huco?.handlingUnitContent?.article?.baseUnitWeight ?? 0);
+};
 
 export const ReviewHuModelWeightForm = ({
     processName,
@@ -259,47 +276,48 @@ export const ReviewHuModelWeightForm = ({
         fetchHuModels();
     }, [packagingToExclude]);
 
-    // Consolidation: the box keeps its own theoretical weight until the back end recomputes it,
-    // at validation only - i.e. after this step. Prefilling `currentHuo.theoriticalWeight` would
-    // propose the weight of the original box alone, while it is about to absorb the content of
-    // every scanned box. Recomputed here with the same formula as the cubing/closeBox one -
-    // packaging (selected model weight + closure weight) + Σ content quantity × article base unit
-    // weight - over the original box and the absorbed ones, whose own packaging disappears.
-    // Split (steps 60/70) is not concerned: `finishBox` / `closeNewBox` return both boxes with
-    // their recomputed theoretical weight.
-    const isConsolidation = Boolean(consolidatedHuos?.length);
-
-    // The packaging part follows the model the operator selects, which is not necessarily the one
-    // the box already carries.
+    // Weight proposed to the operator: the theoretical weight of the box once closed with the
+    // packaging they select. Same formula as RF_manualRepacking at the closure - packaging (selected
+    // model weight + closure weight) + Σ content weight by LU (contentWeight) - so that,
+    // validated without being weighed, it is the very weight the function records as theoretical,
+    // and the one sent as actual weight (finalWeight, declared to the carrier). Over the box alone
+    // for a split (new box at step 60, original box at step 70); over the original box and the
+    // absorbed ones, whose own packaging disappears, for a consolidation (step 90).
+    // Recomputed at each packaging change (ticket 38035): `currentHuo.theoriticalWeight`, returned
+    // by `finishBox` / `closeNewBox`, is computed with the packaging the box carries until its
+    // closure, and was proposed as is at steps 60/70 whatever the packaging selected.
     const selectedHuModelId = Form.useWatch('huModel', form);
 
-    const consolidatedWeight = useMemo(() => {
-        if (!isConsolidation) return undefined;
+    const proposedWeight = useMemo(() => {
+        // The packaging selected, read in the list; the one the box carries, with its weights,
+        // while the list is loading or when it is not offered (closed model, default declarative
+        // packaging). None resolved (nothing selected): the field keeps its value.
+        const selectedHuModel =
+            huModelsList?.find((e: any) => e.id === selectedHuModelId) ??
+            (selectedHuModelId && selectedHuModelId === currentHuo?.handlingUnitModel?.id
+                ? currentHuo.handlingUnitModel
+                : undefined);
+        if (!selectedHuModel) return undefined;
 
-        const contentWeight = [currentHuo, ...(consolidatedHuos ?? [])].reduce(
+        const boxesContentWeight = [currentHuo, ...(consolidatedHuos ?? [])].reduce(
             (total: number, huo: any) =>
                 total +
                 (huo?.handlingUnitContentOutbounds ?? []).reduce(
-                    (huoTotal: number, huco: any) =>
-                        huoTotal +
-                        (huco?.handlingUnitContent?.quantity ?? 0) *
-                            (huco?.handlingUnitContent?.article?.baseUnitWeight ?? 0),
+                    (huoTotal: number, huco: any) => huoTotal + contentWeight(huco),
                     0
                 ),
             0
         );
-
-        const selectedHuModel = huModelsList?.find((e: any) => e.id === selectedHuModelId);
         const packagingWeight =
-            (selectedHuModel?.weight ?? 0) + (selectedHuModel?.closureWeight ?? 0);
+            (selectedHuModel.weight ?? 0) + (selectedHuModel.closureWeight ?? 0);
 
-        return Math.round(contentWeight + packagingWeight);
-    }, [isConsolidation, currentHuo, consolidatedHuos, huModelsList, selectedHuModelId]);
+        return Math.round(boxesContentWeight + packagingWeight);
+    }, [currentHuo, consolidatedHuos, huModelsList, selectedHuModelId]);
 
     useEffect(() => {
-        if (consolidatedWeight === undefined) return;
-        form.setFieldsValue({ number: consolidatedWeight });
-    }, [consolidatedWeight]);
+        if (proposedWeight === undefined) return;
+        form.setFieldsValue({ number: proposedWeight });
+    }, [proposedWeight]);
 
     const dataToCheck = {
         processName,
@@ -358,7 +376,7 @@ export const ReviewHuModelWeightForm = ({
                 setEnteredInfo={setEnteredWeightInfo}
                 rules={[{ required: true, message: t('messages:error-message-empty-input') }]}
                 min={1}
-                initialValue={consolidatedWeight ?? currentHuo?.theoriticalWeight ?? undefined}
+                initialValue={proposedWeight ?? currentHuo?.theoriticalWeight ?? undefined}
                 isSelected={true}
                 isCommentDisplayed={false}
                 autoFocus={false}

@@ -137,6 +137,14 @@ export const ScanBox = ({
                                 pickedQuantity
                                 quantityToBePicked
                                 missingQuantity
+                                articleLuId
+                                articleLuQuantity
+                                articleLu {
+                                    id
+                                    name
+                                    quantity
+                                    baseUnitWeight
+                                }
                                 handlingUnitContentId
                                 handlingUnitContent {
                                     id

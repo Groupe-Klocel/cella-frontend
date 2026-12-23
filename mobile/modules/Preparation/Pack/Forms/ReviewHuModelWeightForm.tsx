@@ -262,9 +262,10 @@ export const ReviewHuModelWeightForm = ({
     // Theoretical weight of what this box actually holds. `currentHuo.theoriticalWeight` is the
     // cubing one, computed for the whole content planned on the box: it is too heavy as soon as
     // the box is closed before the end (forced closure, finish position), the remainder leaving
-    // for another box. Recomputed here with the same formula as the cubing/closeBox one -
-    // packaging (selected model weight + closure weight) + Σ packed quantity × article base unit
-    // weight - but on the quantities that end up in the box.
+    // for another box. Recomputed here with the same formula as the cubing and the closing
+    // functions (RF_pack_validate, RF_pack_close_box, declare_missing_quantity_post_picking) -
+    // packaging (selected model weight + closure weight) + weight of the packed quantity of every
+    // line (see getLineWeight) - but on the quantities that end up in the box.
     // `undefined` = not resolved yet, `null` = not computable (contents unreadable).
     const [boxContents, setBoxContents] = useState<Array<any> | null>();
 
@@ -286,6 +287,13 @@ export const ReviewHuModelWeightForm = ({
                                 id
                                 baseUnitWeight
                             }
+                            articleLuId
+                            articleLuQuantity
+                            articleLu {
+                                id
+                                quantity
+                                baseUnitWeight
+                            }
                         }
                     }
                 }
@@ -304,6 +312,19 @@ export const ReviewHuModelWeightForm = ({
         };
         fetchBoxContents();
     }, [currentHuo?.id]);
+
+    // Weight of a quantity of a box line, on the same basis as the cubing: the line is weighed with
+    // its packaging (article LU), i.e. number of LU (quantity / articleLu.quantity) × LU base unit
+    // weight. The article base unit weight is used only when the line has no LU or its LU has no
+    // weight.
+    const getLineWeight = (huco: any, quantity: number) => {
+        const articleLuWeight = huco.articleLu?.baseUnitWeight;
+        if (huco.articleLuId && articleLuWeight !== null && articleLuWeight !== undefined) {
+            const luQuantity = huco.articleLu?.quantity || huco.articleLuQuantity || 1;
+            return (quantity / luQuantity) * articleLuWeight;
+        }
+        return quantity * (huco.article?.baseUnitWeight ?? 0);
+    };
 
     // The packaging part follows the model the operator selects, which is not necessarily the one
     // proposed by cubing.
@@ -327,7 +348,7 @@ export const ReviewHuModelWeightForm = ({
             const packedQuantity = isToControl
                 ? (huco.pickedQuantity ?? 0) + (huco.id === pendingHucoId ? pendingQuantity : 0)
                 : Math.max((huco.quantityToBePicked ?? 0) - (huco.missingQuantity ?? 0), 0);
-            return total + packedQuantity * (huco.article?.baseUnitWeight ?? 0);
+            return total + getLineWeight(huco, packedQuantity);
         }, 0);
 
         const selectedHuModel = huModelsList?.find((e: any) => e.id === selectedHuModelId);
