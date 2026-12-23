@@ -22,14 +22,7 @@ import { useTranslationWithFallback as useTranslation } from '@helpers';
 import { Card, Col, Divider, Form, InputNumber, Modal, Row, Select, Switch } from 'antd';
 import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import { useEffect, useState } from 'react';
-import {
-    DataQueryType,
-    getLanguageCode,
-    removeDuplicatesAndSort,
-    showError,
-    showSuccess,
-    useLocationIds
-} from '@helpers';
+import { getLanguageCode, showError, showSuccess } from '@helpers';
 import {
     SimpleGetAllBLocksQuery,
     useListParametersForAScopeQuery,
@@ -54,7 +47,6 @@ const PrintLocationsModalForm = ({ showModal }: IPrintLocationsModalFormProps) =
     const errorMessageUpdateData = t('messages:error-update-data');
     const errorMessageEmptyInput = t('messages:error-message-empty-input');
     const [blocks, setBlocks] = useState<any>();
-    const [locations, setLocations] = useState<DataQueryType>();
     const router = useRouter();
     const filteredLanguage = getLanguageCode(router);
     const [printers, setPrinters] = useState<Array<FormOptionType>>();
@@ -92,15 +84,13 @@ const PrintLocationsModalForm = ({ showModal }: IPrintLocationsModalFormProps) =
         setBlockToSearch(id);
         form.setFieldsValue({ blockName: options.title });
     };
-    const search = blockToSearch ? { blockId: blockToSearch! } : undefined;
-    const { data: locationsData } = useLocationIds(search, 1, 1000, null);
-
-    //set reference Locations list
-    useEffect(() => {
-        if (locationsData && blockToSearch) {
-            setLocations(locationsData?.locations);
-        }
-    }, [locationsData, blockToSearch]);
+    //useStates to take the values to search at each choice
+    const [originAisleToSearch, setOriginAisleToSearch] = useState<string | undefined>(undefined);
+    const [finalAisleToSearch, setFinalAisleToSearch] = useState<string | undefined>(undefined);
+    const [originColumnToSearch, setOriginColumnToSearch] = useState<string | undefined>(undefined);
+    const [finalColumnToSearch, setFinalColumnToSearch] = useState<string | undefined>(undefined);
+    const [originLevelToSearch, setOriginLevelToSearch] = useState<string | undefined>(undefined);
+    const [finalLevelToSearch, setFinalLevelToSearch] = useState<string | undefined>(undefined);
 
     //onChange for each location property select
     const onInputChange = (value: string, source: string, setState: any) => {
@@ -115,126 +105,140 @@ const PrintLocationsModalForm = ({ showModal }: IPrintLocationsModalFormProps) =
                 console.log(`No source provided.`);
         }
     };
-    //useStates to take the values to search at each choice
-    const [originAisleToSearch, setOriginAisleToSearch] = useState<string | undefined>(undefined);
-    const [finalAisleToSearch, setFinalAisleToSearch] = useState<string | undefined>(undefined);
-    const [originColumnToSearch, setOriginColumnToSearch] = useState<string | undefined>(undefined);
-    const [finalColumnToSearch, setFinalColumnToSearch] = useState<string | undefined>(undefined);
-    const [originLevelToSearch, setOriginLevelToSearch] = useState<string | undefined>(undefined);
-    const [finalLevelToSearch, setFinalLevelToSearch] = useState<string | undefined>(undefined);
 
-    //generic filter function to generate list of values provided in select options
-    function filterAndMap(locations: any, setOptions: any, filters: any, returnedData: string) {
-        const dataSet = locations?.results.filter((e: any) => {
-            for (const key in filters) {
-                if (filters.hasOwnProperty(key)) {
-                    if (filters[key] && e[key] !== filters[key]) {
-                        return false;
+    // Each list (aisles, columns, levels, positions) is asked to the API, filtered on the block
+    // and on the values already chosen above it: `functions: count` groups the locations by the
+    // requested field, so the answer holds one row per distinct value, whatever the size of the
+    // block. The lists used to be derived from the first 1000 locations of the block only, which
+    // hid aisles, columns, levels and positions on bigger blocks (ticket 37983).
+    const fetchDistinctValues = async (
+        field: 'aisle' | 'column' | 'level' | 'position',
+        filters: { [key: string]: string }
+    ): Promise<Array<string>> => {
+        const query = gql`
+            query printLocationsRangeValues($filters: LocationSearchFilters!, $functions: [JSON!]) {
+                locations(filters: $filters, functions: $functions, itemsPerPage: 9999) {
+                    count
+                    results {
+                        ${field}
                     }
                 }
             }
-            return true;
+        `;
+        try {
+            const data: any = await graphqlRequestClient.request(query, {
+                filters,
+                functions: [{ function: 'count', fields: ['id'] }]
+            });
+            const values: Array<string> = (data?.locations?.results ?? [])
+                .map((location: any) => location[field])
+                .filter((value: any) => value !== null && value !== undefined && value !== '');
+            // natural order: 2 before 10, letters alphabetically
+            return Array.from(new Set(values)).sort((a, b) =>
+                String(a).localeCompare(String(b), undefined, { numeric: true })
+            );
+        } catch (error) {
+            console.error(`Error fetching the ${field} values of the block:`, error);
+            return [];
+        }
+    };
+
+    // Loads one list of options; the returned cleanup drops an answer that arrives after the
+    // choice it depends on has changed again
+    const loadOptions = (
+        field: 'aisle' | 'column' | 'level' | 'position',
+        filters: { [key: string]: string },
+        setOptions: (options: Array<string>) => void
+    ) => {
+        let cancelled = false;
+        fetchDistinctValues(field, filters).then((values) => {
+            if (!cancelled) {
+                setOptions(values);
+            }
         });
-        const newOpts: Array<string> = dataSet.map((e: any) => {
-            return e[returnedData];
-        });
-        setOptions(removeDuplicatesAndSort(newOpts));
-    }
+        return () => {
+            cancelled = true;
+        };
+    };
 
     //list aisles
     const [aisleValueOptions, setAisleValueOptions] = useState<any>(null);
     useEffect(() => {
-        if (locations) {
-            const newOpts: Array<any> = locations.results.map(({ aisle }) => {
-                return aisle!;
-            });
-            setAisleValueOptions(removeDuplicatesAndSort(newOpts));
-        }
-    }, [locations]);
+        if (!blockToSearch) return;
+        return loadOptions('aisle', { blockId: blockToSearch }, setAisleValueOptions);
+    }, [blockToSearch]);
 
     //list columns
     const [originColumnValueOptions, setOriginColumnValueOptions] = useState<any>(null);
     const [finalColumnValueOptions, setFinalColumnValueOptions] = useState<any>(null);
     useEffect(() => {
-        if (originAisleToSearch) {
-            filterAndMap(
-                locations,
-                setOriginColumnValueOptions,
-                { aisle: originAisleToSearch },
-                'column'
-            );
-        }
-        if (finalAisleToSearch) {
-            filterAndMap(
-                locations,
-                setFinalColumnValueOptions,
-                { aisle: finalAisleToSearch },
-                'column'
-            );
-        }
-    }, [originAisleToSearch, finalAisleToSearch]);
+        if (!blockToSearch || !originAisleToSearch) return;
+        return loadOptions(
+            'column',
+            { blockId: blockToSearch, aisle: originAisleToSearch },
+            setOriginColumnValueOptions
+        );
+    }, [blockToSearch, originAisleToSearch]);
+    useEffect(() => {
+        if (!blockToSearch || !finalAisleToSearch) return;
+        return loadOptions(
+            'column',
+            { blockId: blockToSearch, aisle: finalAisleToSearch },
+            setFinalColumnValueOptions
+        );
+    }, [blockToSearch, finalAisleToSearch]);
 
     //List levels
     const [originLevelValueOptions, setOriginLevelValueOptions] = useState<any>(null);
     const [finalLevelValueOptions, setFinalLevelValueOptions] = useState<any>(null);
     useEffect(() => {
-        if (originAisleToSearch && originColumnToSearch) {
-            filterAndMap(
-                locations,
-                setOriginLevelValueOptions,
-                {
-                    aisle: originAisleToSearch,
-                    column: originColumnToSearch
-                },
-                'level'
-            );
-        }
-        if (finalAisleToSearch && finalColumnToSearch) {
-            filterAndMap(
-                locations,
-                setFinalLevelValueOptions,
-                { aisle: finalAisleToSearch, column: finalColumnToSearch },
-                'level'
-            );
-        }
-    }, [originAisleToSearch, finalAisleToSearch, originColumnToSearch, finalColumnToSearch]);
+        if (!blockToSearch || !originAisleToSearch || !originColumnToSearch) return;
+        return loadOptions(
+            'level',
+            { blockId: blockToSearch, aisle: originAisleToSearch, column: originColumnToSearch },
+            setOriginLevelValueOptions
+        );
+    }, [blockToSearch, originAisleToSearch, originColumnToSearch]);
+    useEffect(() => {
+        if (!blockToSearch || !finalAisleToSearch || !finalColumnToSearch) return;
+        return loadOptions(
+            'level',
+            { blockId: blockToSearch, aisle: finalAisleToSearch, column: finalColumnToSearch },
+            setFinalLevelValueOptions
+        );
+    }, [blockToSearch, finalAisleToSearch, finalColumnToSearch]);
 
     //List positions
     const [originPositionValueOptions, setOriginPositionValueOptions] = useState<any>(null);
     const [finalPositionValueOptions, setFinalPositionValueOptions] = useState<any>(null);
     useEffect(() => {
-        if (originAisleToSearch && originColumnToSearch && originLevelToSearch) {
-            filterAndMap(
-                locations,
-                setOriginPositionValueOptions,
-                {
-                    aisle: originAisleToSearch,
-                    column: originColumnToSearch,
-                    level: originLevelToSearch
-                },
-                'position'
-            );
-        }
-        if (finalAisleToSearch && finalColumnToSearch && finalLevelToSearch) {
-            filterAndMap(
-                locations,
-                setFinalPositionValueOptions,
-                {
-                    aisle: finalAisleToSearch,
-                    column: finalColumnToSearch,
-                    level: finalLevelToSearch
-                },
-                'position'
-            );
-        }
-    }, [
-        originAisleToSearch,
-        finalAisleToSearch,
-        originColumnToSearch,
-        finalColumnToSearch,
-        originLevelToSearch,
-        finalLevelToSearch
-    ]);
+        if (!blockToSearch || !originAisleToSearch || !originColumnToSearch || !originLevelToSearch)
+            return;
+        return loadOptions(
+            'position',
+            {
+                blockId: blockToSearch,
+                aisle: originAisleToSearch,
+                column: originColumnToSearch,
+                level: originLevelToSearch
+            },
+            setOriginPositionValueOptions
+        );
+    }, [blockToSearch, originAisleToSearch, originColumnToSearch, originLevelToSearch]);
+    useEffect(() => {
+        if (!blockToSearch || !finalAisleToSearch || !finalColumnToSearch || !finalLevelToSearch)
+            return;
+        return loadOptions(
+            'position',
+            {
+                blockId: blockToSearch,
+                aisle: finalAisleToSearch,
+                column: finalColumnToSearch,
+                level: finalLevelToSearch
+            },
+            setFinalPositionValueOptions
+        );
+    }, [blockToSearch, finalAisleToSearch, finalColumnToSearch, finalLevelToSearch]);
 
     // Get all printers
     const printerList = useListParametersForAScopeQuery(graphqlRequestClient, {
@@ -303,9 +307,11 @@ const PrintLocationsModalForm = ({ showModal }: IPrintLocationsModalFormProps) =
         if (documentResult.generateDocument.__typename !== 'RenderedDocument') {
             showError(t('messages:error-print-data'));
         } else {
-            printer
-                ? showSuccess(t('messages:success-print-data'))
-                : window.open(documentResult.generateDocument.url, '_blank');
+            if (printer) {
+                showSuccess(t('messages:success-print-data'));
+            } else {
+                window.open(documentResult.generateDocument.url, '_blank');
+            }
             showModal.setShowRangeLocationsModal(false);
         }
     };

@@ -38,7 +38,6 @@ import { FC, useState } from 'react';
 import 'moment/min/locales';
 import { useAppState } from 'context/AppContext';
 import configs from '../../../common/configs.json';
-import parameters from '../../../common/parameters.json';
 import { cancelHuoDeliveryStatus as statusForCancelation } from '@helpers';
 import { BoxesManualAllocationModal } from 'modules/Deliveries/Forms/BoxesManualAllocationModal';
 
@@ -54,6 +53,8 @@ const BoxesPage: PageComponent = () => {
     const [idToDisable, setIdToDisable] = useState<string | undefined>();
     const [showNumberOfPrintsModal, setShowNumberOfPrintsModal] = useState(false);
     const [idsToPrint, setIdsToPrint] = useState<string[]>();
+    const [referenceToPrint, setReferenceToPrint] = useState<string>();
+    const [selectedRows, setSelectedRows] = useState<any[]>([]);
     const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
     const [showBoxesManualAllocationModal, setShowBoxesManualAllocationModal] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -70,6 +71,7 @@ const BoxesPage: PageComponent = () => {
 
     const onSelectChange = (newSelectedRowKeys: React.Key[], newSelectedRows: any) => {
         setSelectedRowKeys(newSelectedRowKeys);
+        setSelectedRows(newSelectedRows);
         const allSameStatus = newSelectedRows.every(
             (item: any) => item.status < configs.HANDLING_UNIT_OUTBOUND_STATUS_STARTED
         );
@@ -108,6 +110,12 @@ const BoxesPage: PageComponent = () => {
                                 onClick={() => {
                                     setShowNumberOfPrintsModal(true);
                                     setIdsToPrint(selectedRowKeys as string[]);
+                                    setReferenceToPrint(
+                                        selectedRows
+                                            .map((row: any) => row.name)
+                                            .filter(Boolean)
+                                            .join(', ')
+                                    );
                                 }}
                                 disabled={!hasSelected}
                             >
@@ -148,7 +156,13 @@ const BoxesPage: PageComponent = () => {
         <>
             <AppHead title={headerData.title} />
             <ListComponent
-                searchCriteria={{ handlingUnit_Type: parameters.HANDLING_UNIT_TYPE_BOX }}
+                // A customer box is a handling unit outbound attached to a delivery (ticket
+                // #37935): filtering on the handling unit's type hid every box detached from
+                // its handling unit (`stock_coherence` does that to cancelled boxes before it
+                // deletes their empty unit). Permanent filter: never saved nor shown as a tag.
+                advancedFilters={[
+                    { filter: [{ searchType: 'DIFFERENT', field: { deliveryId: null } }] }
+                ]}
                 headerData={headerData}
                 dataModel={model}
                 actionButtons={actionButtons}
@@ -178,6 +192,7 @@ const BoxesPage: PageComponent = () => {
                         key: 'actions',
                         render: (record: {
                             id: string;
+                            name: string;
                             status: number;
                             deliveryId: string | null;
                         }) => (
@@ -237,6 +252,7 @@ const BoxesPage: PageComponent = () => {
                                         onClick={() => {
                                             setShowNumberOfPrintsModal(true);
                                             setIdsToPrint([record.id]);
+                                            setReferenceToPrint(record.name);
                                         }}
                                         icon={<BarcodeOutlined />}
                                     />
@@ -256,6 +272,7 @@ const BoxesPage: PageComponent = () => {
                 }}
                 dataToPrint={{ boxes: idsToPrint }}
                 documentName="K_OutboundHandlingUnitLabel"
+                documentReference={referenceToPrint}
             />
             <BoxesManualAllocationModal
                 showModal={{

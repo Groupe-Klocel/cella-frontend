@@ -26,6 +26,7 @@ import MainLayout from '../../../components/layouts/MainLayout';
 import { META_DEFAULTS, getModesFromPermissions, pathParamsFromDictionary } from '@helpers';
 import { articleLusRoutes as itemRoutes } from 'modules/Articles/Static/articleLusRoutes';
 import { ArticleLuDetailsExtra } from 'modules/Articles/Elements/ArticleLuDetailsExtra';
+import { useArticleLuStatus } from 'modules/Articles/Elements/useArticleLuStatus';
 import { Button, Modal, Space } from 'antd';
 import { useTranslationWithFallback as useTranslation } from '@helpers';
 import { useAppState } from 'context/AppContext';
@@ -42,6 +43,13 @@ const ArticleLuPage: PageComponent = () => {
     const [idToDelete, setIdToDelete] = useState<string | undefined>();
     const [idToDisable, setIdToDisable] = useState<string | undefined>();
     const modes = getModesFromPermissions(permissions, model.tableName);
+    const [refetch, setRefetch] = useState<boolean>(false);
+    // Close / reopen the packaging: a closed one is left out of the cubing (ticket 37771).
+    const { isClosed, confirmClose, confirmReopen } = useArticleLuStatus(() =>
+        setRefetch((previous) => !previous)
+    );
+    // `data` arrives after the first paint: no status button until the status is known.
+    const statusKnown = data?.status !== undefined && data?.status !== null;
 
     const parentBreadcrumb = [
         ...itemRoutes,
@@ -82,7 +90,11 @@ const ArticleLuPage: PageComponent = () => {
         onBackRoute: rootPathLu,
         actionsComponent: (
             <Space>
-                {modes.length > 0 && modes.includes(ModeEnum.Update) && model.isEditable ? (
+                {modes.length > 0 &&
+                modes.includes(ModeEnum.Update) &&
+                model.isEditable &&
+                statusKnown &&
+                !isClosed(data?.status) ? (
                     <LinkButton
                         title={t('actions:edit')}
                         // same query params as the packaging list passes, so the edit screen
@@ -99,12 +111,28 @@ const ArticleLuPage: PageComponent = () => {
                 ) : (
                     <></>
                 )}
-                {modes.length > 0 && modes.includes(ModeEnum.Delete) && model.isSoftDeletable ? (
+                {modes.length > 0 &&
+                modes.includes(ModeEnum.Update) &&
+                statusKnown &&
+                !isClosed(data?.status) ? (
                     <Button
-                        onClick={() => confirmAction(id as string, setIdToDisable)()}
+                        onClick={confirmClose({ id: id as string, articleId: data?.articleId })}
                         type="primary"
                     >
                         {t('actions:disable')}
+                    </Button>
+                ) : (
+                    <></>
+                )}
+                {modes.length > 0 &&
+                modes.includes(ModeEnum.Update) &&
+                statusKnown &&
+                isClosed(data?.status) ? (
+                    <Button
+                        onClick={confirmReopen({ id: id as string, articleId: data?.articleId })}
+                        type="primary"
+                    >
+                        {t('actions:enable')}
                     </Button>
                 ) : (
                     <></>
@@ -139,6 +167,7 @@ const ArticleLuPage: PageComponent = () => {
                 headerData={headerData}
                 dataModel={model}
                 setData={setData}
+                refetch={refetch}
                 triggerDelete={{ idToDelete, setIdToDelete }}
                 triggerSoftDelete={{ idToDisable, setIdToDisable }}
             />

@@ -235,7 +235,11 @@ const CycleCountPages: PageComponent = () => {
                                 )}
                                 {modes.length > 0 &&
                                 modes.includes(ModeEnum.Delete) &&
-                                model.isSoftDeletable ? (
+                                model.isSoftDeletable &&
+                                record.status !=
+                                    parseInt(configsParamsCodes.closedCycleCountStatus) &&
+                                record.status !=
+                                    parseInt(configsParamsCodes.cancelledCycleCountStatus) ? (
                                     <Button
                                         icon={<LockTwoTone twoToneColor="#ffbbaf" />}
                                         onClick={() =>

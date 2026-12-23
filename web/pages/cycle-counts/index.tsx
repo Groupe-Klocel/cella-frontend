@@ -54,7 +54,12 @@ const CycleCountPages: PageComponent = () => {
             'Normal'
         );
 
-        const closedCcStatus = findCodeByScopeAndValue(configs, 'cycle_count_status', 'Closed');
+        // Cancellation is allowed until the cycle count is validated (a validated pass included)
+        const validatedCcStatus = findCodeByScopeAndValue(
+            configs,
+            'cycle_count_status',
+            'Validated'
+        );
         const calculatedCcStatus = findCodeByScopeAndValue(
             configs,
             'cycle_count_status',
@@ -63,7 +68,7 @@ const CycleCountPages: PageComponent = () => {
 
         return {
             normalCycleCountModeCode,
-            closedCcStatus,
+            validatedCcStatus,
             calculatedCcStatus
         };
     }, [configs]);
@@ -142,7 +147,7 @@ const CycleCountPages: PageComponent = () => {
                                 {modes.length > 0 &&
                                 modes.includes(ModeEnum.Delete) &&
                                 model.isSoftDeletable &&
-                                record.status < configsParamsCodes.closedCcStatus ? (
+                                record.status < Number(configsParamsCodes.validatedCcStatus) ? (
                                     <Button
                                         icon={<LockTwoTone twoToneColor="#ffbbaf" />}
                                         onClick={() =>
@@ -155,7 +160,7 @@ const CycleCountPages: PageComponent = () => {
                                 {modes.length > 0 &&
                                 modes.includes(ModeEnum.Delete) &&
                                 model.isDeletable &&
-                                record.status <= configsParamsCodes.calculatedCcStatus ? (
+                                record.status <= Number(configsParamsCodes.calculatedCcStatus) ? (
                                     <Button
                                         icon={<DeleteOutlined />}
                                         danger

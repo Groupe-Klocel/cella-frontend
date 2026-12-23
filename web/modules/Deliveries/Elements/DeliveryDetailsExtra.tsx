@@ -100,7 +100,6 @@ const DeliveryDetailsExtra = ({
         createdDeliveryStatus,
         inPreparationDeliveryStatus,
         loadInProgressDeliveryStatus,
-        handlingUnitTypeBox,
         handlingUnitTypePallet,
         deliveryStatusDispatched
     } = useMemo(() => {
@@ -124,10 +123,6 @@ const DeliveryDetailsExtra = ({
             findCodeByScopeAndValue(configs, 'delivery_status', `load in progress`)
         );
 
-        const handlingUnitTypeBox = parseInt(
-            findCodeByScopeAndValue(parameters, 'handling_unit_type', `Box`)
-        );
-
         const handlingUnitTypePallet = parseInt(
             findCodeByScopeAndValue(parameters, 'handling_unit_type', `Pallet`)
         );
@@ -142,7 +137,6 @@ const DeliveryDetailsExtra = ({
             createdDeliveryStatus,
             inPreparationDeliveryStatus,
             loadInProgressDeliveryStatus,
-            handlingUnitTypeBox,
             handlingUnitTypePallet,
             deliveryStatusDispatched
         };
@@ -545,10 +539,9 @@ const DeliveryDetailsExtra = ({
                         resetSelection={boxesResetSelection}
                     />
                     <ListComponent
-                        searchCriteria={{
-                            deliveryId: deliveryId,
-                            handlingUnit_Type: handlingUnitTypeBox
-                        }}
+                        // the delivery's boxes are its handling unit outbounds, whatever their
+                        // handling unit (ticket #37935: a cancelled box may have none left)
+                        searchCriteria={{ deliveryId: deliveryId }}
                         dataModel={HandlingUnitOutboundModelV2}
                         headerData={huOutboundHeaderData}
                         actionButtons={boxesActionButtons}

@@ -24,7 +24,8 @@ import {
     EditTwoTone,
     EyeTwoTone,
     PrinterOutlined,
-    LockTwoTone
+    LockTwoTone,
+    UnlockTwoTone
 } from '@ant-design/icons';
 import { pathParams, getModesFromPermissions, pathParamsFromDictionary } from '@helpers';
 import { DocumentAttachedListComponent } from 'components/common/DocumentAttachedListComponent';
@@ -41,6 +42,7 @@ import { ArticleExtrasModelV2 } from '@helpers';
 import configs from '../../../../common/configs.json';
 import { ArticleExtrasListComponent } from './ArticleExtrasListComponent';
 import { ArticleTranslationsListComponent } from './ArticleTranslationsListComponent';
+import { useArticleLuStatus } from './useArticleLuStatus';
 import { ArticleTranslationsModelV2 } from '@helpers';
 
 const { Title } = Typography;
@@ -71,6 +73,13 @@ const ArticleDetailsExtra = ({
         string | undefined
     >();
     const [articleLuIdToDelete, setArticleLuIdToDelete] = useState<string | undefined>();
+    const [refetchArticleLus, setRefetchArticleLus] = useState<boolean>(false);
+    // Close / reopen a packaging: a closed one is left out of the cubing (ticket 37771).
+    const {
+        isClosed: isArticleLuClosed,
+        confirmClose: confirmCloseArticleLu,
+        confirmReopen: confirmReopenArticleLu
+    } = useArticleLuStatus(() => setRefetchArticleLus((previous) => !previous));
 
     const { permissions } = useAppState();
     const articleModes = getModesFromPermissions(permissions, Table.Article);
@@ -210,6 +219,7 @@ const ArticleDetailsExtra = ({
                         dataModel={ArticleLuModelV2}
                         headerData={articleLuHeaderData}
                         routeDetailPage={'/articles/lu/:id'}
+                        refetch={refetchArticleLus}
                         triggerDelete={{
                             idToDelete: articleLuIdToDelete,
                             setIdToDelete: setArticleLuIdToDelete
@@ -226,6 +236,7 @@ const ArticleDetailsExtra = ({
                                     barcodeId: string;
                                     barcode_name: string;
                                     name: string;
+                                    status: number;
                                 }) => (
                                     <Space>
                                         {articleLuModes.length > 0 &&
@@ -239,7 +250,8 @@ const ArticleDetailsExtra = ({
                                         )}
                                         {articleLuModes.length > 0 &&
                                         articleLuModes.includes(ModeEnum.Update) &&
-                                        ArticleLuModelV2.isEditable ? (
+                                        ArticleLuModelV2.isEditable &&
+                                        !isArticleLuClosed(record.status) ? (
                                             <LinkButton
                                                 icon={<EditTwoTone />}
                                                 path={pathParamsFromDictionary(
@@ -267,6 +279,34 @@ const ArticleDetailsExtra = ({
                                                         'disable'
                                                     )()
                                                 }
+                                            ></Button>
+                                        ) : (
+                                            <></>
+                                        )}
+                                        {articleLuModes.length > 0 &&
+                                        articleLuModes.includes(ModeEnum.Update) &&
+                                        !isArticleLuClosed(record.status) ? (
+                                            <Button
+                                                icon={<LockTwoTone twoToneColor="#ffbbaf" />}
+                                                title={t('actions:disable')}
+                                                onClick={confirmCloseArticleLu({
+                                                    id: record.id,
+                                                    articleId: record.articleId ?? articleId
+                                                })}
+                                            ></Button>
+                                        ) : (
+                                            <></>
+                                        )}
+                                        {articleLuModes.length > 0 &&
+                                        articleLuModes.includes(ModeEnum.Update) &&
+                                        isArticleLuClosed(record.status) ? (
+                                            <Button
+                                                icon={<UnlockTwoTone twoToneColor="#b3cad6" />}
+                                                title={t('actions:enable')}
+                                                onClick={confirmReopenArticleLu({
+                                                    id: record.id,
+                                                    articleId: record.articleId ?? articleId
+                                                })}
                                             ></Button>
                                         ) : (
                                             <></>

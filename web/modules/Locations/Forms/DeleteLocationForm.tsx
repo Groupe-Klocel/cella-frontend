@@ -18,13 +18,7 @@ You should have received a copy of the GNU General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 **/
 import { StepsPanel, WrapperForm, WrapperStepContent } from '@components';
-import {
-    DataQueryType,
-    removeDuplicatesAndSort,
-    showError,
-    showSuccess,
-    useLocationIds
-} from '@helpers';
+import { showError, showSuccess } from '@helpers';
 import { Button, Form, Modal, Select, Space } from 'antd';
 import { useAuth } from 'context/AuthContext';
 import { SimpleGetAllBLocksQuery, useSimpleGetAllBLocksQuery } from 'generated/graphql';
@@ -40,7 +34,6 @@ export const DeleteLocationForm = () => {
     const { graphqlRequestClient } = useAuth();
     const router = useRouter();
     const [blocks, setBlocks] = useState<any>();
-    const [locations, setLocations] = useState<DataQueryType>();
     const [current, setCurrent] = useState(0);
     const [unsavedChanges, setUnsavedChanges] = useState(false); // tracks if form has unsaved changes
     const [createLoading, setCreateLoading] = useState(false);
@@ -61,15 +54,6 @@ export const DeleteLocationForm = () => {
 
     // Block to Aisle
     const [blockToSearch, setBlockToSearch] = useState<any>(null);
-    const search = blockToSearch ? { blockId: blockToSearch! } : undefined;
-    const { data: locationsData } = useLocationIds(search, 1, 9999, null);
-
-    //set reference Locations list
-    useEffect(() => {
-        if (locationsData && blockToSearch) {
-            setLocations(locationsData?.locations);
-        }
-    }, [locationsData, blockToSearch]);
 
     const [aisleIdOptions, setAisleIdOptions] = useState<any>(null);
     // Block to Aisle
@@ -85,15 +69,6 @@ export const DeleteLocationForm = () => {
     // TYPED SAFE ALL
     const [form] = Form.useForm();
 
-    useEffect(() => {
-        if (locations) {
-            const newOpts: Array<any> = locations.results.map(({ aisle }) => {
-                return aisle!;
-            });
-            setAisleIdOptions(removeDuplicatesAndSortMixed(newOpts));
-        }
-    }, [locations]);
-
     function removeDuplicatesAndSortMixed(arr: (string | number)[]) {
         return Array.from(new Set(arr)).sort((a, b) => {
             const aStr = a.toString();
@@ -107,58 +82,95 @@ export const DeleteLocationForm = () => {
         });
     }
 
-    //generic filter function to generate list of values provided in select options
-    function filterAndMap(locations: any, setOptions: any, filters: any, returnedData: string) {
-        const dataSet = locations?.results.filter((e: any) => {
-            for (const key in filters) {
-                if (filters.hasOwnProperty(key)) {
-                    if (filters[key] && e[key] !== filters[key]) {
-                        return false;
+    // Each list (aisles, columns, levels, positions) is asked to the API, filtered on the block
+    // and on the values already chosen above it: `functions: count` groups the locations by the
+    // requested field, so the answer holds one row per distinct value, whatever the size of the
+    // block. The lists used to be derived from the first 9999 locations of the block only, which
+    // would hide aisles, columns, levels and positions on bigger blocks (same defect as the
+    // location labels print, ticket 37983).
+    const fetchDistinctValues = async (
+        field: 'aisle' | 'column' | 'level' | 'position',
+        filters: { [key: string]: string }
+    ): Promise<Array<string>> => {
+        const query = gql`
+            query deleteLocationsRangeValues($filters: LocationSearchFilters!, $functions: [JSON!]) {
+                locations(filters: $filters, functions: $functions, itemsPerPage: 9999) {
+                    count
+                    results {
+                        ${field}
                     }
                 }
             }
-            return true;
+        `;
+        try {
+            const data: any = await graphqlRequestClient.request(query, {
+                filters,
+                functions: [{ function: 'count', fields: ['id'] }]
+            });
+            const values: Array<string> = (data?.locations?.results ?? [])
+                .map((location: any) => location[field])
+                .filter((value: any) => value !== null && value !== undefined && value !== '');
+            return removeDuplicatesAndSortMixed(values) as Array<string>;
+        } catch (error) {
+            console.error(`Error fetching the ${field} values of the block:`, error);
+            return [];
+        }
+    };
+
+    // Loads one list of options; the returned cleanup drops an answer that arrives after the
+    // choice it depends on has changed again
+    const loadOptions = (
+        field: 'aisle' | 'column' | 'level' | 'position',
+        filters: { [key: string]: string },
+        setOptions: (options: Array<string>) => void
+    ) => {
+        let cancelled = false;
+        fetchDistinctValues(field, filters).then((values) => {
+            if (!cancelled) {
+                setOptions(values);
+            }
         });
-        const newOpts: Array<string> = dataSet.map((e: any) => {
-            return e[returnedData];
-        });
-        setOptions(removeDuplicatesAndSortMixed(newOpts));
-    }
+        return () => {
+            cancelled = true;
+        };
+    };
 
     useEffect(() => {
-        if (aisleToSearch) {
-            filterAndMap(locations, setColumnIdOptions, { aisle: aisleToSearch }, 'column');
-        }
-    }, [aisleToSearch]);
+        if (!blockToSearch) return;
+        return loadOptions('aisle', { blockId: blockToSearch }, setAisleIdOptions);
+    }, [blockToSearch]);
 
     useEffect(() => {
-        if (aisleToSearch && columnToSearch) {
-            filterAndMap(
-                locations,
-                setLevelIdOptions,
-                {
-                    aisle: aisleToSearch,
-                    column: columnToSearch
-                },
-                'level'
-            );
-        }
-    }, [aisleToSearch, columnToSearch]);
+        if (!blockToSearch || !aisleToSearch) return;
+        return loadOptions(
+            'column',
+            { blockId: blockToSearch, aisle: aisleToSearch },
+            setColumnIdOptions
+        );
+    }, [blockToSearch, aisleToSearch]);
 
     useEffect(() => {
-        if (aisleToSearch && columnToSearch && levelToSearch) {
-            filterAndMap(
-                locations,
-                setPositionIdOptions,
-                {
-                    aisle: aisleToSearch,
-                    column: columnToSearch,
-                    level: levelToSearch
-                },
-                'position'
-            );
-        }
-    }, [aisleToSearch, columnToSearch, levelToSearch]);
+        if (!blockToSearch || !aisleToSearch || !columnToSearch) return;
+        return loadOptions(
+            'level',
+            { blockId: blockToSearch, aisle: aisleToSearch, column: columnToSearch },
+            setLevelIdOptions
+        );
+    }, [blockToSearch, aisleToSearch, columnToSearch]);
+
+    useEffect(() => {
+        if (!blockToSearch || !aisleToSearch || !columnToSearch || !levelToSearch) return;
+        return loadOptions(
+            'position',
+            {
+                blockId: blockToSearch,
+                aisle: aisleToSearch,
+                column: columnToSearch,
+                level: levelToSearch
+            },
+            setPositionIdOptions
+        );
+    }, [blockToSearch, aisleToSearch, columnToSearch, levelToSearch]);
 
     const onBlockChange = (id: string) => {
         setBlockToSearch(id);
